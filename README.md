@@ -11,8 +11,17 @@ O servidor vai dentro do programa. Quem usa não precisa instalar Node nem abrir
 
 Na primeira vez que você hospedar, o Windows pergunta se a Fogueira pode usar a rede. Permita em redes privadas, ou seus amigos não conseguirão entrar. O programa não tem assinatura digital, então o SmartScreen pode avisar: clique em "Mais informações" e "Executar assim mesmo".
 
-**Amigos em outra casa:** o link usa o endereço da sua rede local. Para jogar pela internet, use uma VPN de grupo, como o Tailscale, ou hospede o site com HTTPS (abaixo). Evite abrir a porta no roteador: sem HTTPS, senhas e mensagens passam sem proteção.
+### Amigos em outras redes
 
+1. Com o servidor ligado, clique em **Convidar pessoas** e em **Abrir para a internet**.
+2. Mande o link `https://….trycloudflare.com/?convite=…`. Seu amigo cola em **Conectar a um amigo** ou abre direto no navegador.
+
+O que saber:
+
+- O link muda cada vez que você liga o acesso, e para de funcionar quando você desliga ou fecha o programa. As contas continuam as mesmas.
+- Pela internet, só cria conta quem tem um convite válido. Mande o link só para quem você conhece; se ele vazar, gere um convite novo nas configurações do servidor.
+- O acesso usa os [Quick Tunnels da Cloudflare](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), gratuitos e sem conta, feitos para testes e sem garantia de disponibilidade. Para algo permanente, hospede o site (abaixo).
+- Chat e entrada passam pelo túnel. Voz e tela vão direto entre os PCs. Se aparecer "sem conexão direta" em alguém, a rede de um dos dois bloqueia isso: usem a mesma VPN, como o Tailscale, ou configure um TURN no site hospedado.
 Para gerar os arquivos na pasta `dist/`:
 
 ```

@@ -11,7 +11,7 @@ test('entende links de convite e endereços digitados à mão', () => {
   assert.throws(() => parseAddress('não é endereço'), /válido/);
 });
 
-test('o túnel leva cadastro e eventos ao servidor e barra outras origens', async () => {
+test('o túnel leva cadastro e conexão ao servidor e barra outras origens', async () => {
   const app = createApp();
   const port = await listen(app.server, 39100, '127.0.0.1');
   const tunnel = await startTunnel(`http://127.0.0.1:${port}`);
@@ -23,9 +23,10 @@ test('o túnel leva cadastro e eventos ao servidor e barra outras origens', asyn
     assert.equal((await register('https://outro.test', 'lia')).status, 403);
     const res = await register(tunnel.url, 'lia');
     assert.equal(res.status, 200);
-    const events = await fetch(`${tunnel.url}/api/events`, { headers: { cookie: res.headers.get('set-cookie').split(';')[0] } });
-    const { value } = await events.body.getReader().read();
-    assert.match(new TextDecoder().decode(value), /event: hello/);
+    const connect = await fetch(`${tunnel.url}/api/connect`, {
+      method: 'POST', headers: { cookie: res.headers.get('set-cookie').split(';')[0], origin: tunnel.url },
+    });
+    assert.ok((await connect.json()).cid);
     await app.close();
     assert.equal((await fetch(`${tunnel.url}/saude`)).status, 502);
   } finally {

@@ -136,6 +136,7 @@
       <span id="me" class="me"></span>
       <button id="logout" class="link">Sair da conta</button>
       <button id="switch-connection" class="link" hidden>Trocar conexão</button>
+      <button id="internet-badge" class="link online" hidden>Aberto na internet</button>
       <span class="grow"></span>
       <button id="call-place" class="call-place in-call"></button>
       <button id="mute" class="in-call"><svg><use href="#i-mic"/></svg><span></span></button>
@@ -154,6 +155,22 @@
       <div class="row end">
         <button type="button" id="prompt-cancel">Cancelar</button>
         <button class="primary" id="prompt-ok" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="invite-dialog">
+    <form method="dialog">
+      <h2 id="invite-title"></h2>
+      <label>Link do convite <input id="invite-link" readonly></label>
+      <p id="invite-text" class="note"></p>
+      <div id="internet-box" class="owner" hidden>
+        <p id="internet-text"></p>
+        <button type="button" id="internet"></button>
+      </div>
+      <div class="row end">
+        <button type="button" id="invite-cancel">Fechar</button>
+        <button type="button" id="invite-copy" class="primary">Copiar link</button>
       </div>
     </form>
   </dialog>

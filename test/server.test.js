@@ -6,19 +6,21 @@ let app;
 let base;
 
 before(async () => {
-  app = createApp({ maxCall: 2, turnUrls: ['turn:exemplo.test'], turnSecret: 'segredo-de-teste' });
+  app = createApp({ maxCall: 2, tunnel: true, trustProxy: true, graceMs: 300, turnUrls: ['turn:exemplo.test'], turnSecret: 'segredo-de-teste' });
   await new Promise((resolve) => { app.server.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
 after(() => app.close());
 
+let people = 0;
 class Person {
-  constructor(name) { this.name = name; this.events = []; this.waiting = []; }
+  // Cada pessoa vem de um endereço, para não esbarrar no limite de cadastros por IP.
+  constructor(name) { this.name = name; this.ip = `192.0.2.${++people}`; this.events = []; this.waiting = []; }
 
   async call(method, path, body, headers = {}) {
     const res = await fetch(base + path, {
       method,
-      headers: { cookie: this.cookie ?? '', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      headers: { cookie: this.cookie ?? '', 'x-forwarded-for': this.ip, ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body && JSON.stringify(body),
     });
     const cookie = res.headers.get('set-cookie');
@@ -38,25 +40,24 @@ class Person {
   }
 
   async listen() {
+    this.cid = (await this.ok('POST', '/api/connect', {})).cid;
     this.abort = new AbortController();
-    const res = await fetch(`${base}/api/events`, { headers: { cookie: this.cookie }, signal: this.abort.signal });
     (async () => {
-      let buffer = '';
-      for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
-        buffer += chunk;
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop();
-        for (const part of parts) {
-          const match = part.match(/^event: (.+)\ndata: (.+)$/);
-          if (match) this.events.push({ type: match[1], data: JSON.parse(match[2]) });
+      for (let after = 0; ;) {
+        const res = await fetch(`${base}/api/events?cid=${this.cid}&after=${after}`, {
+          headers: { cookie: this.cookie }, signal: this.abort.signal,
+        });
+        if (!res.ok) return;
+        for (const event of (await res.json()).events) {
+          assert.equal(event.id, after + 1); // nada perdido nem repetido
+          after = event.id;
+          this.events.push(event);
         }
         this.waiting.forEach((check) => check());
       }
     })().catch(() => {});
-    this.cid = (await this.event('hello')).cid;
     return this;
   }
-
   event(type, accept = () => true) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`evento ${type} não chegou`)), 3000);
@@ -195,6 +196,33 @@ test('o dono configura, remove pessoas e apaga o servidor', async () => {
   await hugo.ok('DELETE', `/api/groups/${id}`);
   assert.deepEqual((await iris.ok('GET', '/api/me')).groups, []);
   iris.abort.abort();
+});
+
+test('eventos guardados durante uma queda curta chegam na volta', async () => {
+  const joca = await new Person('joca').signUp();
+  const { id } = await joca.ok('POST', '/api/groups', { name: 'Queda' });
+  const { rooms: [room] } = await joca.ok('GET', `/api/groups/${id}`);
+  const { cid } = await joca.ok('POST', '/api/connect', {});
+  await joca.ok('POST', `/api/rooms/${room.id}/messages`, { text: 'enquanto caiu' });
+  const first = await joca.ok('GET', `/api/events?cid=${cid}&after=0`);
+  const again = await joca.ok('GET', `/api/events?cid=${cid}&after=0`); // a resposta se perdeu
+  assert.deepEqual(again, first);
+  assert.ok(first.events.some((event) => event.data.text === 'enquanto caiu'));
+  await joca.ok('POST', '/api/disconnect', { cid });
+  assert.equal((await joca.call('GET', `/api/events?cid=${cid}&after=0`)).status, 410);
+});
+
+test('pela internet, cadastro só com convite', async () => {
+  const internet = { 'cf-connecting-ip': '203.0.113.7' };
+  const kaua = await new Person('kaua').signUp();
+  const { id } = await kaua.ok('POST', '/api/groups', { name: 'Aberto' });
+  const { invite } = await kaua.ok('GET', `/api/groups/${id}`);
+  const lara = new Person('lara');
+  const body = { name: 'lara', password: 'senha-de-teste' };
+  assert.equal((await lara.call('POST', '/api/register', body, internet)).status, 403);
+  assert.equal((await lara.call('POST', '/api/register', { ...body, invite: 'errado' }, internet)).status, 403);
+  assert.equal((await lara.call('POST', '/api/register', { ...body, invite }, internet)).status, 200);
+  assert.match(lara.rawCookie, /; Secure/);
 });
 
 test('recusa outra origem e caminhos fora da pasta pública', async () => {

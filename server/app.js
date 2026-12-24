@@ -26,6 +26,8 @@ const SECURITY_HEADERS = {
 const MAX_BODY = 128 * 1024; // um SDP com vários codecs passa de 20 KB
 const PAGE_SIZE = 50;
 const COLORS = 6;
+const MAX_QUEUE = 2000;
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -51,11 +53,14 @@ export function createApp(options = {}) {
     turnSecret: '',
     maxCall: 8,
     trustProxy: false,
+    tunnel: false, // aceita visitas do cloudflared que roda neste mesmo PC
+    pollMs: 25_000,
+    graceMs: 15_000,
     ...options,
   };
   const db = openDb(config.dbPath);
 
-  /** Conexões abertas: cid -> { cid, res, user, token, groups } */
+  /** Conexões abertas: cid -> { cid, user, token, groups, queue, lastId, poll, timer } */
   const clients = new Map();
   /** Chamadas ativas: roomId -> Map(cid -> participante) */
   const calls = new Map();
@@ -63,9 +68,55 @@ export function createApp(options = {}) {
 
   // ---------- tempo real ----------
 
-  const send = (client, type, data) =>
-    client.res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+  // Cada página mantém uma pergunta aberta ("long polling"). Ao contrário de SSE, isso passa por
+  // qualquer proxy, e uma queda curta de rede não derruba a chamada: a fila espera a volta.
+  function send(client, type, data) {
+    client.queue.push({ id: ++client.lastId, type, data });
+    if (client.queue.length > MAX_QUEUE) dropClient(client);
+    else if (client.poll) setImmediate(answerPoll, client);
+  }
 
+  function answerPoll(client) {
+    const { poll } = client;
+    if (!poll) return;
+    client.poll = null;
+    if (clients.has(client.cid)) expireLater(client);
+    poll({ events: client.queue });
+  }
+
+  function expireLater(client) {
+    clearTimeout(client.timer);
+    client.timer = setTimeout(dropClient, config.graceMs, client).unref();
+  }
+
+  function openClient(user, token) {
+    limit(`conexao:${user.id}`, 60, 60_000);
+    const client = {
+      cid: randomUUID(), user, token, queue: [], lastId: 0, poll: null, timer: null,
+      groups: new Set(listGroups(user).map((group) => group.id)),
+    };
+    clients.set(client.cid, client);
+    expireLater(client);
+    announcePresence(user, client.groups);
+    return { cid: client.cid };
+  }
+
+  function waitEvents(res, user, query, reply) {
+    const client = clients.get(query.get('cid'));
+    if (!client || client.user.id !== user.id) fail(410, 'A conexão expirou.');
+    const after = Number(query.get('after')) || 0;
+    client.queue = client.queue.filter((event) => event.id > after);
+    answerPoll(client); // libera uma pergunta anterior que tenha se perdido na rede
+    client.poll = reply;
+    if (client.queue.length) return answerPoll(client);
+    clearTimeout(client.timer);
+    client.timer = setTimeout(answerPoll, config.pollMs, client).unref();
+    res.on('close', () => {
+      if (client.poll !== reply) return;
+      client.poll = null;
+      expireLater(client);
+    });
+  }
   function broadcast(groupId, type, data) {
     for (const client of clients.values()) {
       if (client.groups.has(groupId)) send(client, type, data);
@@ -100,15 +151,16 @@ export function createApp(options = {}) {
 
   function dropClient(client) {
     if (!clients.delete(client.cid)) return;
+    clearTimeout(client.timer);
+    answerPoll(client);
     leaveCall(client.cid);
     announcePresence(client.user, client.groups);
   }
 
-  const heartbeat = setInterval(() => {
-    for (const client of clients.values()) client.res.write(': ok\n\n');
+  const cleanup = setInterval(() => {
     for (const [key, entry] of attempts) if (entry.reset < Date.now()) attempts.delete(key);
   }, 20_000);
-  heartbeat.unref();
+  cleanup.unref();
 
   // ---------- regras ----------
 
@@ -190,8 +242,12 @@ export function createApp(options = {}) {
 
   // ---------- rotas ----------
 
-  async function register({ body, ip }) {
+  async function register({ body, ip, viaTunnel }) {
     limit(`cadastro:${ip}`, 10, 60 * 60_000);
+    // Pela internet, só cria conta quem recebeu um convite.
+    if (viaTunnel && !db.get('SELECT 1 FROM groups WHERE invite = ?', String(body.invite ?? ''))) {
+      fail(403, 'Para criar conta aqui, abra o link de convite que você recebeu.');
+    }
     const name = text(body.name, 'Nome', 2, 24);
     if (!/^[\p{L}\p{N}_.-]+$/u.test(name)) fail(400, 'Nome: use só letras, números, ponto, hífen e _.');
     if (typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 200) {
@@ -208,6 +264,7 @@ export function createApp(options = {}) {
   async function login({ body, ip }) {
     limit(`login:${ip}`, 20, 10 * 60_000);
     const name = String(body.name ?? '').trim();
+    limit(`conta:${name.toLowerCase().slice(0, 24)}`, 60, 10 * 60_000);
     const row = db.get('SELECT * FROM users WHERE name = ?', name);
     const ok = await checkPassword(String(body.password ?? ''), row?.password ?? DUMMY_HASH);
     if (!row || !ok) fail(401, 'Nome ou senha incorretos.');
@@ -421,22 +478,6 @@ export function createApp(options = {}) {
 
   // ---------- HTTP ----------
 
-  function openEvents(req, res, user, token) {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-store',
-      'X-Accel-Buffering': 'no',
-    });
-    const client = {
-      cid: randomUUID(), res, user, token,
-      groups: new Set(listGroups(user).map((group) => group.id)),
-    };
-    clients.set(client.cid, client);
-    res.on('close', () => dropClient(client));
-    send(client, 'hello', { cid: client.cid });
-    announcePresence(user, client.groups);
-  }
-
   async function readBody(req) {
     if (!(req.headers['content-type'] ?? '').startsWith('application/json')) return {};
     const chunks = [];
@@ -482,8 +523,9 @@ export function createApp(options = {}) {
     }
 
     const forwarded = config.trustProxy ? req.headers : {};
-    const ip = forwarded['x-forwarded-for']?.split(',').at(-1).trim() ?? req.socket.remoteAddress;
-    const secure = forwarded['x-forwarded-proto'] === 'https';
+    const viaTunnel = config.tunnel && LOOPBACK.has(req.socket.remoteAddress) && Boolean(req.headers['cf-connecting-ip']);
+    const ip = viaTunnel ? req.headers['cf-connecting-ip'] : forwarded['x-forwarded-for']?.split(',').at(-1).trim() ?? req.socket.remoteAddress;
+    const secure = viaTunnel || forwarded['x-forwarded-proto'] === 'https';
     const reply = (data) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
@@ -494,7 +536,7 @@ export function createApp(options = {}) {
     const body = req.method === 'POST' ? await readBody(req) : {};
 
     if (req.method === 'POST' && (path === '/api/register' || path === '/api/login')) {
-      const user = await (path === '/api/register' ? register : login)({ body, ip });
+      const user = await (path === '/api/register' ? register : login)({ body, ip, viaTunnel });
       res.setHeader('Set-Cookie', sessionCookie(createSession(db, user.id), secure));
       return reply({ user, groups: listGroups(user) });
     }
@@ -502,10 +544,16 @@ export function createApp(options = {}) {
     const token = readToken(req);
     const user = findUser(db, token) ?? fail(401, 'Entre na sua conta para continuar.');
 
-    if (req.method === 'GET' && path === '/api/events') return openEvents(req, res, user, token);
+    if (req.method === 'POST' && path === '/api/connect') return reply(openClient(user, token));
+    if (req.method === 'GET' && path === '/api/events') return waitEvents(res, user, url.searchParams, reply);
+    if (req.method === 'POST' && path === '/api/disconnect') {
+      const client = clients.get(body.cid);
+      if (client?.user.id === user.id) dropClient(client);
+      return reply({});
+    }
     if (req.method === 'POST' && path === '/api/logout') {
       endSession(db, token);
-      for (const client of [...clients.values()]) if (client.token === token) client.res.end();
+      for (const client of [...clients.values()]) if (client.token === token) dropClient(client);
       res.setHeader('Set-Cookie', sessionCookie('', secure));
       return reply({});
     }
@@ -527,14 +575,15 @@ export function createApp(options = {}) {
   });
 
   server.on('close', () => {
-    clearInterval(heartbeat);
+    clearInterval(cleanup);
     db.close();
   });
 
   return {
     server,
     close() {
-      for (const client of [...clients.values()]) client.res.end();
+      for (const client of clients.values()) clearTimeout(client.timer);
+      clients.clear();
       server.closeAllConnections();
       return new Promise((resolve) => { server.close(resolve); });
     },

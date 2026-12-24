@@ -204,6 +204,7 @@ input[type=radio], input[type=range] { accent-color: var(--ion); }
 /* Console */
 .console { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--panel); }
 .me { font-weight: 600; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
+.online { color: var(--ion); }
 .call-place { background: none; border-color: transparent; color: var(--ion); overflow: hidden; }
 .console .off { color: var(--live); border-color: var(--live); }
 .console .sharing { background: var(--live); border-color: var(--live); color: #2a0008; font-weight: 600; }

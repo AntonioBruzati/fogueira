@@ -1,20 +1,24 @@
 import {
   BrowserWindow, Menu, Tray, app, desktopCapturer, dialog, ipcMain, nativeImage, session, shell,
 } from 'electron';
+import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createApp } from '../server/app.js';
+import { openInternet } from './internet.js';
 import { listen, localAddresses, parseAddress, startTunnel } from './network.js';
 
 const file = (name) => fileURLToPath(new URL(name, import.meta.url));
 const ICON = file('icon.png');
-const STUN = ['stun:stun.l.google.com:19302'];
+const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
+const CLOUDFLARED = app.isPackaged
+  ? join(process.resourcesPath, 'cloudflared.exe') : join(app.getAppPath(), 'vendor', 'cloudflared.exe');
 const FIRST_PORT = 3000;
 
 let win = null;
 let tray = null;
 let quitting = false;
-/** Conexão atual: { hosting, publicUrl, others, close } */
+/** Conexão atual: { hosting, publicUrl, others, port, internet, close } */
 let connection = null;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -66,17 +70,52 @@ async function openHome() {
 }
 
 async function host() {
-  const server = createApp({ dbPath: join(app.getPath('userData'), 'servidor', 'fogueira.db'), stunUrls: STUN });
+  const server = createApp({ dbPath: join(app.getPath('userData'), 'servidor', 'fogueira.db'), stunUrls: STUN, tunnel: true });
   const port = await listen(server.server, FIRST_PORT, process.env.FOGUEIRA_HOST);
   const [main = 'localhost', ...others] = localAddresses();
   connection = {
     hosting: true,
     publicUrl: `http://${main}:${port}`,
     others: others.map((address) => `http://${address}:${port}`),
-    close: () => server.close(),
+    port,
+    internet: null,
+    close() {
+      this.internet?.close();
+      return server.close();
+    },
   };
   addTray();
   await openApp(`http://localhost:${port}/`, 'persist:meu-servidor');
+}
+
+/** Liga ou desliga o endereço público. Só vale para o servidor deste PC. */
+async function setInternet(on) {
+  const current = connection;
+  if (!current?.hosting) throw new Error('Só quem hospeda pode abrir o acesso pela internet.');
+  if (current.opening) throw new Error('O acesso já está sendo aberto. Espere alguns segundos.');
+  if (!on) {
+    current.internet?.close();
+    current.internet = null;
+    return;
+  }
+  if (current.internet) return;
+  current.opening = true;
+  try {
+    const config = join(app.getPath('userData'), 'cloudflared-vazio.yml');
+    await writeFile(config, '');
+    const opened = await openInternet({
+      exe: CLOUDFLARED, config, port: current.port,
+      onClosed() {
+        current.internet = null;
+        if (connection === current) win?.webContents.send('changed');
+      },
+    });
+    // O servidor pode ter sido desligado enquanto o endereço abria.
+    if (connection !== current) opened.close();
+    else current.internet = opened;
+  } finally {
+    current.opening = false;
+  }
 }
 
 async function connect(input) {
@@ -84,7 +123,7 @@ async function connect(input) {
   const answer = await fetch(`${base}/saude`, { signal: AbortSignal.timeout(6000) })
     .then((res) => res.text()).catch(() => null);
   if (answer !== 'ok') {
-    throw new Error('Não encontrei uma Fogueira nesse endereço. Confira se seu amigo está com o programa aberto e se vocês estão na mesma rede.');
+    throw new Error('Não encontrei uma Fogueira nesse endereço. Confira se seu amigo está com o programa aberto e se o link é o mais recente. Links sem https só funcionam na mesma rede.');
   }
   // O Chromium só libera microfone e tela em HTTPS ou localhost. Para endereços http da rede local,
   // a página é servida por um túnel que existe apenas neste PC.
@@ -207,8 +246,20 @@ handleLocal('sources', () => picking?.list ?? []);
 handleLocal('pick', (event, choice) => { picking?.resolve(choice); });
 
 ipcMain.handle('info', () => (connection
-  ? { hosting: connection.hosting, publicUrl: connection.publicUrl, others: connection.others }
+  ? {
+    hosting: connection.hosting, others: connection.others, internet: Boolean(connection.internet),
+    publicUrl: connection.internet?.url ?? connection.publicUrl,
+  }
   : null));
+ipcMain.handle('internet', async (event, on) => {
+  if (event.sender !== win?.webContents) return { error: 'Não permitido.' };
+  try {
+    await setInternet(Boolean(on));
+    return {};
+  } catch (err) {
+    return { error: err.message };
+  }
+});
 ipcMain.handle('home', async (event) => {
   if (event.sender !== win?.webContents) return;
   if (connection?.hosting) {
@@ -228,9 +279,9 @@ app.on('window-all-closed', () => app.quit());
 app.on('will-quit', (event) => {
   if (!connection) return;
   event.preventDefault();
-  const { close } = connection;
+  const closing = connection;
   connection = null;
-  close().finally(() => app.quit());
+  closing.close().finally(() => app.quit());
 });
 
 app.whenReady().then(() => {

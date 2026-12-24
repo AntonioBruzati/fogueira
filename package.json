@@ -1,6 +1,6 @@
 {
   "name": "fogueira",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Servidores com chat, voz e transmissão de tela em alta qualidade.",
   "author": "Fogueira",
@@ -14,7 +14,8 @@
     "dev": "node --watch --env-file-if-exists=.env server/index.js",
     "test": "node --test \"test/*.test.js\"",
     "desktop": "electron .",
-    "exe": "electron-builder --win --publish never"
+    "cloudflared": "node tools/get-cloudflared.js",
+    "exe": "npm run cloudflared && electron-builder --win --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -27,6 +28,12 @@
       "desktop/**",
       "public/**",
       "server/**"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "."
+      }
     ],
     "electronLanguages": [
       "pt-BR",

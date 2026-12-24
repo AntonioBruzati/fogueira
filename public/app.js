@@ -36,7 +36,8 @@ const state = {
   me: null, groups: [], group: null, roomId: null, cid: null,
   messages: [], more: false, unread: new Map(), typing: new Map(),
 };
-let events = null;
+let link = 0; // muda a cada login ou saída e encerra a escuta anterior
+const inviteCode = new URLSearchParams(location.search).get('convite');
 
 // ---------- servidor ----------
 
@@ -53,7 +54,7 @@ async function api(method, path, body) {
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && state.me) showAuth();
-  if (!res.ok) throw new Error(data.error ?? 'Algo deu errado.');
+  if (!res.ok) throw Object.assign(new Error(data.error ?? 'Algo deu errado.'), { status: res.status });
   return data;
 }
 
@@ -80,7 +81,7 @@ function onClick(id, action) {
   });
 }
 
-function ask({ title, text = '', label = '', value = '', ok, maxLength = 100, readOnly = false }) {
+function ask({ title, text = '', label = '', ok, maxLength = 100 }) {
   const dialog = $('prompt');
   const input = $('prompt-input');
   $('prompt-title').textContent = title;
@@ -88,10 +89,10 @@ function ask({ title, text = '', label = '', value = '', ok, maxLength = 100, re
   $('prompt-label').textContent = label;
   $('prompt-field').hidden = !label;
   $('prompt-ok').textContent = ok;
-  Object.assign(input, { value, maxLength, readOnly, required: Boolean(label) });
+  Object.assign(input, { value: '', maxLength, required: Boolean(label) });
   dialog.returnValue = '';
   dialog.showModal();
-  if (label) input.select();
+  if (label) input.focus();
   return new Promise((resolve) => {
     dialog.addEventListener('close', () => {
       resolve(dialog.returnValue === 'ok' ? (label ? input.value.trim() : true) : null);
@@ -114,8 +115,7 @@ function setAuthMode(isNew) {
 
 function showAuth() {
   if (call.active) call.teardown();
-  events?.close();
-  events = null;
+  link++;
   Object.assign(state, { me: null, groups: [], group: null, roomId: null, cid: null, messages: [] });
   $('app').hidden = true;
   $('auth').hidden = false;
@@ -129,12 +129,10 @@ async function showApp({ user, groups }) {
   $('me').textContent = user.name;
   connect();
 
-  const params = new URLSearchParams(location.search);
-  const code = params.get('convite');
-  if (code) {
+  if (inviteCode && location.search) {
     history.replaceState(null, '', location.pathname);
     if (await ask({ title: 'Você recebeu um convite', text: 'Quer entrar no servidor agora?', ok: 'Entrar no servidor' })) {
-      try { return await joinGroup(code); } catch (err) { toast(err.message); }
+      try { return await joinGroup(inviteCode); } catch (err) { toast(err.message); }
     }
   }
   const saved = Number(localStorage.getItem('servidor'));
@@ -149,7 +147,7 @@ $('auth-form').addEventListener('submit', async (event) => {
   $('auth-error').textContent = '';
   try {
     const data = await api('POST', creating ? '/api/register' : '/api/login', {
-      name: form.name.value, password: form.password.value,
+      name: form.name.value, password: form.password.value, invite: inviteCode,
     });
     form.reset();
     await showApp(data);
@@ -289,27 +287,62 @@ onClick('delete-server', async () => {
   if (typed !== name) throw new Error('O nome não confere. Nada foi apagado.');
   await api('DELETE', `/api/groups/${id}`);
 });
-onClick('invite', async () => {
-  // No programa para PC a página abre em localhost, que não serve para os amigos.
-  const info = await window.desktop?.info();
-  const link = `${info?.publicUrl ?? location.origin}/?convite=${state.group.invite}`;
-  const others = info?.others.length ? ` Outros endereços deste PC: ${info.others.join(', ')}.` : '';
-  const ok = await ask({
-    title: `Convidar para ${state.group.name}`,
-    text: info?.hosting
-      ? `Na Fogueira do PC, seu amigo cola este link em "Conectar a um amigo". Ele precisa estar na mesma rede que você.${others}`
-      : 'Quem abrir este link pode entrar no servidor.',
-    label: 'Link do convite', value: link, readOnly: true, maxLength: 300, ok: 'Copiar link',
-  });
-  if (!ok) return;
+/** No programa para PC: { hosting, publicUrl, others, internet }. No navegador, nada. */
+let desktopInfo = null;
+
+function renderInvite() {
+  const { hosting = false, internet = false, others = [], publicUrl } = desktopInfo ?? {};
+  $('invite-title').textContent = `Convidar para ${state.group.name}`;
+  $('invite-link').value = `${publicUrl ?? location.origin}/?convite=${state.group.invite}`;
+  $('invite-text').textContent = !hosting ? 'Quem abrir este link pode entrar no servidor.'
+    : internet
+      ? 'Funciona de qualquer rede, na Fogueira do PC ou no navegador. O link muda sempre que você liga o acesso de novo.'
+      : `Este link só funciona na mesma rede que a sua, colado em "Conectar a um amigo".${others.length ? ` Outros endereços deste PC: ${others.join(', ')}.` : ''}`;
+  $('internet-box').hidden = !hosting;
+  $('internet-text').textContent = internet
+    ? 'Acesso pela internet ligado. Só cria conta quem tiver um convite.'
+    : 'Tem amigos em outras redes? Crie um link que funciona de qualquer lugar.';
+  $('internet').textContent = internet ? 'Desligar' : 'Abrir para a internet';
+  $('internet-badge').hidden = !internet;
+}
+
+async function refreshDesktop() {
+  desktopInfo = await window.desktop?.info() ?? null;
+  $('internet-badge').hidden = !desktopInfo?.internet;
+  if ($('invite-dialog').open) renderInvite();
+}
+
+async function openInvite() {
+  await refreshDesktop();
+  renderInvite();
+  $('invite-dialog').showModal();
+  $('invite-link').select();
+}
+onClick('invite', openInvite);
+onClick('internet-badge', () => state.group && openInvite());
+onClick('internet', async () => {
+  const button = $('internet');
+  const opening = !desktopInfo.internet;
+  button.disabled = true;
+  if (opening) button.textContent = 'Abrindo, leva uns 15 segundos…';
   try {
-    await navigator.clipboard.writeText(link);
-    toast('Link copiado.');
-  } catch {
-    toast('Não deu para copiar. Selecione o link e copie manualmente.');
+    const { error } = await window.desktop.internet(opening);
+    if (error) throw new Error(error);
+  } finally {
+    button.disabled = false;
+    await refreshDesktop();
   }
 });
-
+onClick('invite-copy', async () => {
+  try {
+    await navigator.clipboard.writeText($('invite-link').value);
+    toast('Link copiado.');
+    $('invite-dialog').close();
+  } catch {
+    $('invite-link').select();
+    toast('Não deu para copiar sozinho. Aperte Ctrl+C.');
+  }
+});
 async function createChannel(kind) {
   const name = await ask({
     title: kind === 'voice' ? 'Criar canal de voz' : 'Criar canal de texto',
@@ -559,26 +592,61 @@ function renderTyping() {
 
 // ---------- tempo real ----------
 
-function connect() {
-  events?.close();
-  events = new EventSource('/api/events');
-  const on = (type, handler) => events.addEventListener(type, (event) => handler(JSON.parse(event.data)));
-  const here = (handler) => (data) => { if (data.groupId === state.group?.id) handler(data); };
+async function connect() {
+  const mine = ++link;
+  const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  let after = 0;
+  let delay = 500;
   let first = true;
-
-  on('hello', async ({ cid }) => {
-    state.cid = cid;
-    if (first) { first = false; return; }
-    // Reconexão: recupera o que passou enquanto estava fora.
+  state.cid = null;
+  while (mine === link) {
     try {
-      if (call.active) await call.rejoin(cid);
-      if (state.group) await openGroup(state.group.id, state.roomId);
+      if (!state.cid) {
+        const { cid } = await api('POST', '/api/connect', {});
+        if (mine !== link) return;
+        state.cid = cid;
+        after = 0;
+        if (!first) recover(cid);
+        first = false;
+      }
+      const { events } = await api('GET', `/api/events?cid=${state.cid}&after=${after}`);
+      for (const event of events) {
+        if (mine !== link) return;
+        after = event.id;
+        try { handlers[event.type]?.(event.data); } catch (err) { console.error(err); }
+      }
+      delay = 500;
     } catch (err) {
-      if (call.active) call.teardown();
-      renderStage();
-      toast(err.message);
+      if (mine !== link) return;
+      if (err.status === 410) state.cid = null; // ficou fora tempo demais: volta com outra identidade
+      await pause(delay);
+      delay = Math.min(delay * 2, 8000);
     }
-  });
+  }
+}
+
+/** Recupera o que passou enquanto a página estava fora. */
+async function recover(cid) {
+  try {
+    if (call.active) await call.rejoin(cid);
+    if (state.group) await openGroup(state.group.id, state.roomId);
+  } catch (err) {
+    if (call.active) call.teardown();
+    renderStage();
+    toast(err.message);
+  }
+}
+
+// Avisa na hora que a página fechou, para ninguém ficar "preso" na chamada.
+addEventListener('pagehide', () => {
+  if (!state.cid) return;
+  navigator.sendBeacon('/api/disconnect', new Blob([JSON.stringify({ cid: state.cid })], { type: 'application/json' }));
+});
+
+const handlers = {};
+{
+  const on = (type, handler) => { handlers[type] = handler; };
+  const here = (handler) => (data) => { if (data.groupId === state.group?.id) handler(data); };
   on('message', receiveMessage);
   on('message-removed', ({ roomId, id }) => {
     if (roomId !== state.roomId) return;
@@ -657,7 +725,10 @@ const call = new Call({
 function tile(person, here) {
   const self = person.cid === call.cid;
   const status = h('span', { className: 'status' });
-  if (person.muted) status.append(icon('mic-off'), 'mudo');
+  const connection = call.peers.get(person.cid)?.pc.connectionState;
+  if (here && !self && connection !== 'connected') {
+    status.append(connection === 'failed' ? 'sem conexão direta' : 'conectando…');
+  } else if (person.muted) status.append(icon('mic-off'), 'mudo');
   const el = h('div', { className: 'tile' }, hex(person.name),
     h('span', { className: 'name', textContent: self ? `${person.name} (você)` : person.name }),
     status, h('span', { className: 'vu' }));
@@ -795,8 +866,9 @@ for (const button of document.querySelectorAll('dialog [id$=-cancel]')) {
 
 $('switch-connection').hidden = !window.desktop;
 onClick('switch-connection', () => window.desktop.home());
+window.desktop?.onChange(refreshDesktop);
 
 // ---------- início ----------
 
-setAuthMode(new URLSearchParams(location.search).has('convite'));
+setAuthMode(Boolean(inviteCode));
 api('GET', '/api/me').then(showApp, showAuth);
