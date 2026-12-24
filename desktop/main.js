@@ -1,0 +1,239 @@
+import {
+  BrowserWindow, Menu, Tray, app, desktopCapturer, dialog, ipcMain, nativeImage, session, shell,
+} from 'electron';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { createApp } from '../server/app.js';
+import { listen, localAddresses, parseAddress, startTunnel } from './network.js';
+
+const file = (name) => fileURLToPath(new URL(name, import.meta.url));
+const ICON = file('icon.png');
+const STUN = ['stun:stun.l.google.com:19302'];
+const FIRST_PORT = 3000;
+
+let win = null;
+let tray = null;
+let quitting = false;
+/** Conexão atual: { hosting, publicUrl, others, close } */
+let connection = null;
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', showWindow);
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function createWindow(options = {}) {
+  const { webPreferences, ...rest } = options;
+  const created = new BrowserWindow({
+    backgroundColor: '#090c12', icon: ICON, show: false, autoHideMenuBar: true, ...rest,
+    webPreferences: { sandbox: true, contextIsolation: true, ...webPreferences },
+  });
+  created.once('ready-to-show', () => created.show());
+  // Links abrem no navegador da pessoa, nunca dentro do programa.
+  created.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  return created;
+}
+
+function replaceWindow(next) {
+  const old = win;
+  win = next;
+  old?.destroy();
+}
+
+// ---------- tela inicial ----------
+
+async function openHome() {
+  const home = createWindow({
+    width: 900, height: 640, minWidth: 420, minHeight: 560, title: 'Fogueira',
+    webPreferences: { preload: file('home-preload.cjs') },
+  });
+  home.webContents.on('will-navigate', (event) => event.preventDefault());
+  replaceWindow(home);
+  await connection?.close();
+  connection = null;
+  tray?.destroy();
+  tray = null;
+  await home.loadFile(file('home.html'));
+}
+
+async function host() {
+  const server = createApp({ dbPath: join(app.getPath('userData'), 'servidor', 'fogueira.db'), stunUrls: STUN });
+  const port = await listen(server.server, FIRST_PORT, process.env.FOGUEIRA_HOST);
+  const [main = 'localhost', ...others] = localAddresses();
+  connection = {
+    hosting: true,
+    publicUrl: `http://${main}:${port}`,
+    others: others.map((address) => `http://${address}:${port}`),
+    close: () => server.close(),
+  };
+  addTray();
+  await openApp(`http://localhost:${port}/`, 'persist:meu-servidor');
+}
+
+async function connect(input) {
+  const { base, invite } = parseAddress(input);
+  const answer = await fetch(`${base}/saude`, { signal: AbortSignal.timeout(6000) })
+    .then((res) => res.text()).catch(() => null);
+  if (answer !== 'ok') {
+    throw new Error('Não encontrei uma Fogueira nesse endereço. Confira se seu amigo está com o programa aberto e se vocês estão na mesma rede.');
+  }
+  // O Chromium só libera microfone e tela em HTTPS ou localhost. Para endereços http da rede local,
+  // a página é servida por um túnel que existe apenas neste PC.
+  const tunnel = base.startsWith('http:') ? await startTunnel(base) : null;
+  connection = {
+    hosting: false, publicUrl: base, others: [], close: async () => tunnel?.close(),
+  };
+  const query = invite ? `?convite=${encodeURIComponent(invite)}` : '';
+  await openApp(`${tunnel?.url ?? base}/${query}`, `persist:${new URL(base).host}`);
+}
+
+// ---------- janela do aplicativo ----------
+
+async function openApp(url, partition) {
+  const { origin } = new URL(url);
+  const appSession = session.fromPartition(partition);
+  protect(appSession, origin);
+  const main = createWindow({
+    width: 1360, height: 820, minWidth: 380, minHeight: 560, title: 'Fogueira',
+    webPreferences: { preload: file('app-preload.cjs'), session: appSession, backgroundThrottling: false },
+  });
+  main.webContents.on('will-navigate', (event, target) => {
+    if (new URL(target).origin !== origin) event.preventDefault();
+  });
+  main.on('close', (event) => {
+    if (quitting || !connection?.hosting) return;
+    event.preventDefault();
+    confirmClose(main);
+  });
+  replaceWindow(main);
+  await main.loadURL(url);
+}
+
+function protect(target, origin) {
+  const allowed = new Set(['display-capture', 'fullscreen', 'clipboard-sanitized-write', 'speaker-selection']);
+  const sameOrigin = (url) => { try { return new URL(url).origin === origin; } catch { return false; } };
+  target.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const microphoneOnly = permission === 'media' && !details.mediaTypes?.includes('video');
+    callback(sameOrigin(details.requestingUrl) && (allowed.has(permission) || microphoneOnly));
+  });
+  target.setPermissionCheckHandler((contents, permission, requesting, details) => (
+    sameOrigin(requesting) && (allowed.has(permission) || (permission === 'media' && details.mediaType !== 'video'))
+  ));
+  target.setDisplayMediaRequestHandler(async (request, callback) => {
+    const choice = sameOrigin(request.securityOrigin) ? await pickScreen(request.audioRequested) : null;
+    // Sem escolha, o pedido é recusado e a página trata como desistência.
+    try { callback(choice ?? {}); } catch { /* o Electron lança erro ao recusar */ }
+  });
+}
+
+async function confirmClose(main) {
+  const { response } = await dialog.showMessageBox(main, {
+    type: 'question', title: 'Fogueira', noLink: true, defaultId: 0, cancelId: 2,
+    message: 'O servidor está rodando neste PC.',
+    detail: 'Se você desligar, todo mundo que está conectado cai.',
+    buttons: ['Deixar ligado em segundo plano', 'Desligar e sair', 'Cancelar'],
+  });
+  if (response === 0) main.hide();
+  if (response === 1) app.quit();
+}
+
+function addTray() {
+  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray.setToolTip('Fogueira: servidor ligado');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir a Fogueira', click: showWindow },
+    { label: 'Desligar servidor e sair', click: () => app.quit() },
+  ]));
+  tray.on('click', showWindow);
+}
+
+// ---------- escolha da tela ----------
+
+let picking = null;
+
+async function pickScreen(audioRequested) {
+  if (picking) return null;
+  const sources = await desktopCapturer.getSources({
+    types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false,
+  });
+  const picker = createWindow({
+    parent: win, modal: true, width: 820, height: 620, title: 'Escolher o que transmitir',
+    webPreferences: { preload: file('home-preload.cjs') },
+  });
+  picker.webContents.on('will-navigate', (event) => event.preventDefault());
+  const choice = await new Promise((resolve) => {
+    picking = {
+      picker,
+      resolve,
+      list: sources.filter((source) => !source.thumbnail.isEmpty()).map((source) => ({
+        id: source.id, name: source.name, image: source.thumbnail.toDataURL(), screen: source.id.startsWith('screen:'),
+      })),
+    };
+    picker.on('closed', () => resolve(null));
+    picker.loadFile(file('picker.html'));
+  });
+  picking = null;
+  if (!picker.isDestroyed()) picker.destroy();
+  const video = sources.find((source) => source.id === choice?.id);
+  if (!video) return null;
+  return choice.sound && audioRequested ? { video, audio: 'loopback' } : { video };
+}
+
+// ---------- mensagens das janelas ----------
+
+/** Só as telas que vêm dentro do programa podem hospedar, conectar ou escolher uma tela. */
+function handleLocal(channel, action) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!event.senderFrame?.url.startsWith('file:')) return { error: 'Não permitido.' };
+    try {
+      return { value: await action(event, ...args) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+}
+handleLocal('host', host);
+handleLocal('connect', (event, address) => connect(String(address)));
+handleLocal('sources', () => picking?.list ?? []);
+handleLocal('pick', (event, choice) => { picking?.resolve(choice); });
+
+ipcMain.handle('info', () => (connection
+  ? { hosting: connection.hosting, publicUrl: connection.publicUrl, others: connection.others }
+  : null));
+ipcMain.handle('home', async (event) => {
+  if (event.sender !== win?.webContents) return;
+  if (connection?.hosting) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', title: 'Fogueira', noLink: true, defaultId: 1, cancelId: 1,
+      message: 'Desligar o servidor deste PC?',
+      detail: 'Quem está conectado vai cair. Suas contas e mensagens continuam salvas.',
+      buttons: ['Desligar e trocar', 'Cancelar'],
+    });
+    if (response !== 0) return;
+  }
+  await openHome();
+});
+
+app.on('before-quit', () => { quitting = true; });
+app.on('window-all-closed', () => app.quit());
+app.on('will-quit', (event) => {
+  if (!connection) return;
+  event.preventDefault();
+  const { close } = connection;
+  connection = null;
+  close().finally(() => app.quit());
+});
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  return openHome();
+});

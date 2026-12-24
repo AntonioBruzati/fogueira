@@ -1,0 +1,51 @@
+{
+  "name": "fogueira",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Servidores com chat, voz e transmissão de tela em alta qualidade.",
+  "author": "Fogueira",
+  "type": "module",
+  "main": "desktop/main.js",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "test": "node --test \"test/*.test.js\"",
+    "desktop": "electron .",
+    "exe": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.fogueira.desktop",
+    "productName": "Fogueira",
+    "files": [
+      "desktop/**",
+      "public/**",
+      "server/**"
+    ],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
+    "win": {
+      "icon": "desktop/icon.png",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Fogueira-Instalador-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Fogueira-Portatil-${version}.${ext}"
+    }
+  }
+}

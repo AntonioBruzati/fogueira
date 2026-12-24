@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+  <title>Fogueira</title>
+  <link rel="stylesheet" href="../public/style.css">
+  <link rel="stylesheet" href="desktop.css">
+  <script type="module" src="home.js"></script>
+</head>
+<body class="home">
+  <header>
+    <img src="../public/icon.svg" alt="" width="72" height="72">
+    <h1>Fogueira</h1>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Hospedar neste PC</h2>
+      <p>Liga o servidor aqui. Seus amigos se conectam a você enquanto o programa estiver aberto.</p>
+      <button id="host" class="primary big">Ligar servidor</button>
+    </section>
+    <form id="connect" class="card">
+      <h2>Conectar a um amigo</h2>
+      <label>Link de convite ou endereço
+        <input id="address" required maxlength="300" placeholder="http://192.168.0.10:3000" autocomplete="off" spellcheck="false">
+      </label>
+      <button class="big">Conectar</button>
+    </form>
+  </main>
+  <p id="message" class="error" role="alert"></p>
+</body>
+</html>

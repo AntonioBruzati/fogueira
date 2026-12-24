@@ -1,0 +1,802 @@
+import { Call, QUALITIES } from './call.js';
+
+const $ = (id) => document.getElementById(id);
+
+function h(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children.filter((child) => child != null));
+  return el;
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+const initial = (name) => [...name][0].toUpperCase();
+const hex = (name) => {
+  const el = h('span', { className: 'hex', textContent: initial(name) });
+  el.setAttribute('aria-hidden', 'true');
+  return el;
+};
+
+/** Troca ícone e texto de um botão do console; no celular o texto vira só rótulo. */
+function setButton(id, iconName, label) {
+  $(id).querySelector('use').setAttribute('href', `#i-${iconName}`);
+  $(id).querySelector('span').textContent = label;
+  $(id).title = label;
+  $(id).setAttribute('aria-label', label);
+}
+
+const state = {
+  me: null, groups: [], group: null, roomId: null, cid: null,
+  messages: [], more: false, unread: new Map(), typing: new Map(),
+};
+let events = null;
+
+// ---------- servidor ----------
+
+async function api(method, path, body) {
+  let res;
+  try {
+    res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new Error('Sem conexão com o servidor. Confira sua internet.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && state.me) showAuth();
+  if (!res.ok) throw new Error(data.error ?? 'Algo deu errado.');
+  return data;
+}
+
+// Os sinais da chamada saem em fila para chegar na ordem certa.
+let queue = Promise.resolve();
+function post(path, body) {
+  const result = queue.then(() => api('POST', path, body));
+  queue = result.catch(() => {});
+  return result;
+}
+
+let toastTimer;
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 5000);
+}
+
+/** Liga um clique a uma ação e mostra o erro, se houver. */
+function onClick(id, action) {
+  $(id).addEventListener('click', async () => {
+    try { await action(); } catch (err) { toast(err.message); }
+  });
+}
+
+function ask({ title, text = '', label = '', value = '', ok, maxLength = 100, readOnly = false }) {
+  const dialog = $('prompt');
+  const input = $('prompt-input');
+  $('prompt-title').textContent = title;
+  $('prompt-text').textContent = text;
+  $('prompt-label').textContent = label;
+  $('prompt-field').hidden = !label;
+  $('prompt-ok').textContent = ok;
+  Object.assign(input, { value, maxLength, readOnly, required: Boolean(label) });
+  dialog.returnValue = '';
+  dialog.showModal();
+  if (label) input.select();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      resolve(dialog.returnValue === 'ok' ? (label ? input.value.trim() : true) : null);
+    }, { once: true });
+  });
+}
+
+// ---------- conta ----------
+
+let creating = false;
+
+function setAuthMode(isNew) {
+  creating = isNew;
+  $('auth-title').textContent = isNew ? 'Criar conta' : 'Entrar';
+  $('auth-submit').textContent = isNew ? 'Criar conta' : 'Entrar';
+  $('auth-switch').textContent = isNew ? 'Já tenho conta' : 'Ainda não tenho conta';
+  $('auth-form').password.autocomplete = isNew ? 'new-password' : 'current-password';
+  $('auth-error').textContent = '';
+}
+
+function showAuth() {
+  if (call.active) call.teardown();
+  events?.close();
+  events = null;
+  Object.assign(state, { me: null, groups: [], group: null, roomId: null, cid: null, messages: [] });
+  $('app').hidden = true;
+  $('auth').hidden = false;
+}
+
+async function showApp({ user, groups }) {
+  state.me = user;
+  state.groups = groups;
+  $('auth').hidden = true;
+  $('app').hidden = false;
+  $('me').textContent = user.name;
+  connect();
+
+  const params = new URLSearchParams(location.search);
+  const code = params.get('convite');
+  if (code) {
+    history.replaceState(null, '', location.pathname);
+    if (await ask({ title: 'Você recebeu um convite', text: 'Quer entrar no servidor agora?', ok: 'Entrar no servidor' })) {
+      try { return await joinGroup(code); } catch (err) { toast(err.message); }
+    }
+  }
+  const saved = Number(localStorage.getItem('servidor'));
+  await openGroup((groups.find((group) => group.id === saved) ?? groups[0])?.id);
+}
+
+$('auth-switch').addEventListener('click', () => setAuthMode(!creating));
+$('auth-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  $('auth-submit').disabled = true;
+  $('auth-error').textContent = '';
+  try {
+    const data = await api('POST', creating ? '/api/register' : '/api/login', {
+      name: form.name.value, password: form.password.value,
+    });
+    form.reset();
+    await showApp(data);
+  } catch (err) {
+    $('auth-error').textContent = err.message;
+  } finally {
+    $('auth-submit').disabled = false;
+  }
+});
+onClick('logout', async () => {
+  if (call.active) await call.leave();
+  await api('POST', '/api/logout', {});
+  showAuth();
+});
+
+// ---------- servidores e canais ----------
+
+const currentRoom = () => state.group?.rooms.find((room) => room.id === state.roomId);
+const isOwner = () => state.group?.ownerId === state.me.id;
+
+async function openGroup(id, roomId) {
+  state.group = id ? await api('GET', `/api/groups/${id}`) : null;
+  if (id) localStorage.setItem('servidor', id);
+  renderGroup();
+  const rooms = state.group?.rooms ?? [];
+  const target = rooms.find((room) => room.id === roomId)
+    ?? rooms.find((room) => room.kind === 'text') ?? rooms[0];
+  if (target) await openRoom(target.id);
+}
+
+async function openRoom(id) {
+  const changed = state.roomId !== id;
+  state.roomId = id;
+  if (changed) fitPeople();
+  state.unread.delete(id);
+  state.typing.clear();
+  state.messages = [];
+  state.more = false;
+  toggleChannels(false);
+  renderServers();
+  renderRooms();
+  renderStage();
+  renderMessages();
+  renderTyping();
+  const page = await api('GET', `/api/rooms/${id}/messages`);
+  if (state.roomId !== id) return;
+  const known = new Set(page.messages.map((message) => message.id));
+  state.messages = [...page.messages, ...state.messages.filter((message) => !known.has(message.id))];
+  state.more = page.more;
+  renderMessages(true);
+}
+
+const COLOR_NAMES = ['Ciano', 'Coral', 'Âmbar', 'Verde', 'Orquídea', 'Prata'];
+$('server-colors').append(...COLOR_NAMES.map((name, index) => {
+  const input = h('input', { type: 'radio', name: 'color', value: index });
+  input.setAttribute('aria-label', name);
+  const label = h('label', { title: name }, input, h('span', { className: 'hex' }));
+  label.dataset.color = index;
+  return label;
+}));
+
+/** A mesma janela cria um servidor novo ou edita o atual. */
+function askServer(group) {
+  const dialog = $('server-dialog');
+  $('server-title').textContent = group ? 'Configurações do servidor' : 'Criar servidor';
+  $('server-ok').textContent = group ? 'Salvar' : 'Criar servidor';
+  $('server-input').value = group?.name ?? '';
+  $('server-owner').hidden = !group;
+  $('server-colors').querySelector(`[value="${group?.color ?? 0}"]`).checked = true;
+  dialog.returnValue = '';
+  dialog.showModal();
+  $('server-input').focus();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue !== 'ok' ? null : {
+      name: $('server-input').value,
+      color: Number($('server-colors').querySelector(':checked').value),
+    }), { once: true });
+  });
+}
+
+async function createServer() {
+  const data = await askServer(null);
+  if (!data) return;
+  const group = await api('POST', '/api/groups', data);
+  state.groups.push(group);
+  await openGroup(group.id);
+}
+
+async function joinGroup(raw) {
+  // Aceita o código sozinho ou o link inteiro.
+  const code = raw.match(/convite=([\w-]+)/)?.[1] ?? raw;
+  const group = await api('POST', '/api/join', { code });
+  if (!state.groups.some((item) => item.id === group.id)) state.groups.push(group);
+  await openGroup(group.id);
+}
+
+async function askInvite() {
+  const code = await ask({
+    title: 'Usar convite', label: 'Link ou código do convite', ok: 'Entrar no servidor', maxLength: 300,
+  });
+  if (code) await joinGroup(code);
+}
+
+/** Tira um servidor da tela, por saída, remoção ou exclusão. */
+async function forgetGroup(id) {
+  if (call.active && stageRoom?.groupId === id) call.teardown();
+  state.groups = state.groups.filter((group) => group.id !== id);
+  if (state.group?.id === id) await openGroup(state.groups[0]?.id);
+  else renderServers();
+  renderStage();
+}
+
+onClick('new-server', createServer);
+onClick('welcome-new', createServer);
+onClick('join-server', askInvite);
+onClick('welcome-join', askInvite);
+
+onClick('server-settings', async () => {
+  const { id } = state.group;
+  const data = await askServer(state.group);
+  if (data) await api('POST', `/api/groups/${id}/settings`, data);
+});
+onClick('renew-invite', async () => {
+  await api('POST', `/api/groups/${state.group.id}/invite`, {});
+  $('server-dialog').close('');
+  toast('Convite novo gerado. O link antigo parou de funcionar.');
+});
+onClick('delete-server', async () => {
+  const { id, name } = state.group;
+  $('server-dialog').close('');
+  const typed = await ask({
+    title: `Apagar ${name}?`,
+    text: 'Todos os canais e mensagens serão apagados para todo mundo e não podem ser recuperados.',
+    label: `Digite "${name}" para confirmar`, ok: 'Apagar servidor',
+  });
+  if (typed === null) return;
+  if (typed !== name) throw new Error('O nome não confere. Nada foi apagado.');
+  await api('DELETE', `/api/groups/${id}`);
+});
+onClick('invite', async () => {
+  // No programa para PC a página abre em localhost, que não serve para os amigos.
+  const info = await window.desktop?.info();
+  const link = `${info?.publicUrl ?? location.origin}/?convite=${state.group.invite}`;
+  const others = info?.others.length ? ` Outros endereços deste PC: ${info.others.join(', ')}.` : '';
+  const ok = await ask({
+    title: `Convidar para ${state.group.name}`,
+    text: info?.hosting
+      ? `Na Fogueira do PC, seu amigo cola este link em "Conectar a um amigo". Ele precisa estar na mesma rede que você.${others}`
+      : 'Quem abrir este link pode entrar no servidor.',
+    label: 'Link do convite', value: link, readOnly: true, maxLength: 300, ok: 'Copiar link',
+  });
+  if (!ok) return;
+  try {
+    await navigator.clipboard.writeText(link);
+    toast('Link copiado.');
+  } catch {
+    toast('Não deu para copiar. Selecione o link e copie manualmente.');
+  }
+});
+
+async function createChannel(kind) {
+  const name = await ask({
+    title: kind === 'voice' ? 'Criar canal de voz' : 'Criar canal de texto',
+    label: 'Nome do canal', ok: 'Criar canal', maxLength: 30,
+  });
+  if (!name) return;
+  const room = await api('POST', `/api/groups/${state.group.id}/rooms`, { name, kind });
+  addRoom(room);
+  await openRoom(room.id);
+}
+onClick('new-text', () => createChannel('text'));
+onClick('new-voice', () => createChannel('voice'));
+onClick('delete-room', async () => {
+  const room = currentRoom();
+  const ok = await ask({
+    title: `Apagar o canal ${room.name}?`,
+    text: 'As mensagens dele serão apagadas para todos e não podem ser recuperadas.', ok: 'Apagar canal',
+  });
+  if (ok) await api('DELETE', `/api/rooms/${room.id}`);
+});
+
+function togglePeople(open) {
+  $('people-panel').hidden = !open;
+  $('people').setAttribute('aria-expanded', String(open));
+}
+function toggleChannels(open) {
+  $('channels').classList.toggle('open', open);
+  $('toggle-channels').setAttribute('aria-expanded', String(open));
+}
+onClick('people', () => togglePeople($('people-panel').hidden));
+onClick('toggle-channels', () => toggleChannels(!$('channels').classList.contains('open')));
+// Em telas largas os membros ficam abertos nos canais de texto; nos de voz, o espaço vai para a imagem.
+const wide = matchMedia('(min-width: 1101px)');
+const fitPeople = () => togglePeople(wide.matches && currentRoom()?.kind !== 'voice');
+wide.addEventListener('change', fitPeople);
+
+onClick('leave-server', async () => {
+  const { id, name } = state.group;
+  const ok = await ask({ title: `Sair de ${name}?`, text: 'Para voltar, você vai precisar de um convite.', ok: 'Sair do servidor' });
+  if (ok) await api('POST', `/api/groups/${id}/leave`, {});
+});
+
+function addRoom(room) {
+  if (!state.group.rooms.some((item) => item.id === room.id)) state.group.rooms.push(room);
+  renderRooms();
+}
+
+function renderServers() {
+  $('servers').replaceChildren(...state.groups.map((group) => {
+    const tab = h('button', { className: 'server' }, hex(group.name), h('span', { textContent: group.name }));
+    tab.dataset.color = group.color;
+    const current = group.id === state.group?.id;
+    if (current) tab.setAttribute('aria-current', 'true');
+    else if ([...state.unread.values()].includes(group.id)) {
+      tab.append(h('span', { className: 'dot', title: 'Mensagens novas' }));
+    }
+    tab.addEventListener('click', () => openGroup(group.id).catch((err) => toast(err.message)));
+    return tab;
+  }));
+}
+
+function renderGroup() {
+  const { group } = state;
+  renderServers();
+  $('welcome').hidden = Boolean(group);
+  $('space').hidden = !group;
+  if (!group) return;
+  $('channels').dataset.color = group.color;
+  $('server-name').textContent = group.name;
+  $('server-settings').hidden = !isOwner();
+  $('leave-server').hidden = isOwner();
+  renderRooms();
+  renderMembers();
+}
+
+function rider(person) {
+  const el = h('li', {}, hex(person.name), h('span', { className: 'name', textContent: person.name }));
+  el.dataset.cid = person.cid;
+  if (person.screenId) el.append(h('span', { className: 'tag', textContent: 'TELA' }));
+  else if (person.muted) el.append(icon('mic-off'));
+  return el;
+}
+
+function renderRooms() {
+  for (const kind of ['text', 'voice']) {
+    const rooms = state.group.rooms.filter((room) => room.kind === kind);
+    $(`${kind}-channels`).replaceChildren(...rooms.map((room) => {
+      const unread = state.unread.has(room.id);
+      const button = h('button', { className: unread ? 'channel unread' : 'channel' },
+        icon(kind), h('span', { textContent: room.name }));
+      if (unread) button.append(h('span', { className: 'dot', title: 'Mensagens novas' }));
+      if (room.id === state.roomId) button.setAttribute('aria-current', 'page');
+      button.addEventListener('click', () => openRoom(room.id).catch((err) => toast(err.message)));
+      return h('li', {}, button,
+        room.participants.length ? h('ul', { className: 'riders' }, ...room.participants.map(rider)) : null);
+    }));
+  }
+  const room = currentRoom();
+  $('room-name').textContent = room?.name ?? '';
+  $('room-icon').setAttribute('href', `#i-${room?.kind ?? 'text'}`);
+  $('draft').placeholder = room ? `Mensagem em ${room.name}` : '';
+  $('delete-room').hidden = !isOwner() || state.group.rooms.length < 2;
+}
+
+function memberItem(member) {
+  const el = h('li', { className: member.online ? 'on' : '' },
+    hex(member.name), h('span', { className: 'name', textContent: member.name }));
+  if (member.id === state.group.ownerId) el.append(h('small', { textContent: 'dono' }));
+  else if (isOwner()) {
+    const button = h('button', { className: 'link', textContent: 'Remover' });
+    button.setAttribute('aria-label', `Remover ${member.name} do servidor`);
+    button.addEventListener('click', async () => {
+      const ok = await ask({
+        title: `Remover ${member.name}?`,
+        text: 'Para impedir a volta com o mesmo link, gere um convite novo nas configurações.', ok: 'Remover',
+      });
+      if (ok) api('POST', `/api/groups/${state.group.id}/kick`, { userId: member.id }).catch((err) => toast(err.message));
+    });
+    el.append(button);
+  }
+  return el;
+}
+
+function renderMembers() {
+  const sorted = [...state.group.members].sort((a, b) => a.name.localeCompare(b.name));
+  $('members').replaceChildren(...[['Online', true], ['Offline', false]].flatMap(([title, online]) => {
+    const list = sorted.filter((member) => member.online === online);
+    return list.length
+      ? [h('h2', { textContent: `${title} (${list.length})` }), h('ul', {}, ...list.map(memberItem))]
+      : [];
+  }));
+}
+
+// ---------- conversa ----------
+
+const time = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+function withLinks(text) {
+  return text.split(/(https?:\/\/[^\s<>"]+)/g).filter(Boolean).map((part) => (
+    /^https?:\/\//.test(part)
+      ? h('a', { href: part, textContent: part, target: '_blank', rel: 'noopener noreferrer' })
+      : part
+  ));
+}
+
+function renderMessages(toBottom = false) {
+  const log = $('log');
+  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const items = [];
+  let previous = null;
+  for (const message of state.messages) {
+    const date = day.format(message.at);
+    const newDay = !previous || day.format(previous.at) !== date;
+    if (newDay) items.push(h('li', { className: 'day', textContent: date }));
+    const follows = !newDay && previous.userId === message.userId && message.at - previous.at < 5 * 60_000;
+    const mine = message.userId === state.me.id;
+    const item = h('li', { className: `message${mine ? ' mine' : ''}${follows ? ' follows' : ''}` },
+      follows ? null : hex(message.name),
+      follows ? null : h('header', {}, h('strong', { textContent: message.name }), h('time', { textContent: time.format(message.at) })),
+      h('p', {}, ...withLinks(message.text)));
+    if (mine || isOwner()) {
+      const remove = h('button', { className: 'link remove', textContent: 'Apagar' });
+      remove.setAttribute('aria-label', `Apagar mensagem de ${message.name}`);
+      remove.addEventListener('click', () => {
+        api('DELETE', `/api/messages/${message.id}`).catch((err) => toast(err.message));
+      });
+      item.append(remove);
+    }
+    items.push(item);
+    previous = message;
+  }
+  if (!items.length) items.push(h('li', { className: 'empty', textContent: 'Nenhuma mensagem ainda. Puxe assunto!' }));
+  $('messages').replaceChildren(...items);
+  $('older').hidden = !state.more;
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+
+onClick('older', async () => {
+  const { roomId } = state;
+  const page = await api('GET', `/api/rooms/${roomId}/messages?before=${state.messages[0].id}`);
+  if (state.roomId !== roomId) return;
+  state.messages = [...page.messages, ...state.messages];
+  state.more = page.more;
+  const log = $('log');
+  const fromBottom = log.scrollHeight - log.scrollTop;
+  renderMessages();
+  log.scrollTop = log.scrollHeight - fromBottom;
+});
+
+function receiveMessage(message) {
+  if (message.roomId !== state.roomId) {
+    state.unread.set(message.roomId, message.groupId);
+    if (message.groupId === state.group?.id) renderRooms();
+    else renderServers();
+    return;
+  }
+  if (state.messages.some((item) => item.id === message.id)) return;
+  state.typing.delete(message.userId);
+  state.messages.push(message);
+  renderMessages(message.userId === state.me.id);
+  renderTyping();
+}
+
+const draft = $('draft');
+const fitDraft = () => {
+  draft.style.height = 'auto';
+  draft.style.height = `${Math.min(draft.scrollHeight + 2, 160)}px`;
+};
+let typedAt = 0;
+draft.addEventListener('input', () => {
+  fitDraft();
+  if (draft.value.trim() && Date.now() - typedAt > 3000) {
+    typedAt = Date.now();
+    api('POST', `/api/rooms/${state.roomId}/typing`, {}).catch(() => {});
+  }
+});
+draft.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    $('composer').requestSubmit();
+  }
+});
+$('composer').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const text = draft.value.trim();
+  if (!text) return;
+  draft.value = '';
+  fitDraft();
+  typedAt = 0;
+  try {
+    receiveMessage(await api('POST', `/api/rooms/${state.roomId}/messages`, { text }));
+  } catch (err) {
+    if (!draft.value) draft.value = text; // não perde o que foi escrito
+    fitDraft();
+    toast(err.message);
+  }
+});
+
+function renderTyping() {
+  const names = [...state.typing.values()].map((item) => item.name);
+  $('typing').textContent = names.length === 0 ? ''
+    : names.length === 1 ? `${names[0]} está escrevendo…`
+      : names.length < 4 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)} estão escrevendo…`
+        : 'Várias pessoas estão escrevendo…';
+}
+
+// ---------- tempo real ----------
+
+function connect() {
+  events?.close();
+  events = new EventSource('/api/events');
+  const on = (type, handler) => events.addEventListener(type, (event) => handler(JSON.parse(event.data)));
+  const here = (handler) => (data) => { if (data.groupId === state.group?.id) handler(data); };
+  let first = true;
+
+  on('hello', async ({ cid }) => {
+    state.cid = cid;
+    if (first) { first = false; return; }
+    // Reconexão: recupera o que passou enquanto estava fora.
+    try {
+      if (call.active) await call.rejoin(cid);
+      if (state.group) await openGroup(state.group.id, state.roomId);
+    } catch (err) {
+      if (call.active) call.teardown();
+      renderStage();
+      toast(err.message);
+    }
+  });
+  on('message', receiveMessage);
+  on('message-removed', ({ roomId, id }) => {
+    if (roomId !== state.roomId) return;
+    state.messages = state.messages.filter((message) => message.id !== id);
+    renderMessages();
+  });
+  on('typing', ({ roomId, userId, name }) => {
+    if (roomId !== state.roomId || userId === state.me.id) return;
+    clearTimeout(state.typing.get(userId)?.timer);
+    const timer = setTimeout(() => { state.typing.delete(userId); renderTyping(); }, 5000);
+    state.typing.set(userId, { name, timer });
+    renderTyping();
+  });
+  on('presence', here(({ userId, name, online }) => {
+    const member = state.group.members.find((item) => item.id === userId);
+    if (member) member.online = online;
+    else state.group.members.push({ id: userId, name, online });
+    renderMembers();
+  }));
+  on('member-left', here(({ userId }) => {
+    state.group.members = state.group.members.filter((item) => item.id !== userId);
+    renderMembers();
+  }));
+  on('group-updated', ({ groupId, ...changes }) => {
+    const item = state.groups.find((group) => group.id === groupId);
+    if (item) Object.assign(item, changes);
+    if (state.group?.id !== groupId) return renderServers();
+    Object.assign(state.group, changes);
+    renderGroup();
+  });
+  on('group-removed', ({ groupId }) => {
+    const name = state.groups.find((group) => group.id === groupId)?.name;
+    forgetGroup(groupId).catch((err) => toast(err.message));
+    if (name) toast(`Você não está mais em ${name}.`);
+  });
+  on('room-added', here(({ room }) => addRoom(room)));
+  on('room-removed', ({ groupId, roomId }) => {
+    if (call.roomId === roomId) { call.teardown(); toast('O canal da sua chamada foi apagado.'); }
+    if (groupId !== state.group?.id) return;
+    state.group.rooms = state.group.rooms.filter((room) => room.id !== roomId);
+    renderRooms();
+    if (state.roomId === roomId) openRoom(state.group.rooms[0].id).catch((err) => toast(err.message));
+    else renderStage();
+  });
+  on('call', ({ groupId, roomId, participants }) => {
+    if (groupId === state.group?.id) {
+      const room = state.group.rooms.find((item) => item.id === roomId);
+      if (room) room.participants = participants;
+      renderRooms();
+    }
+    if (roomId === call.roomId) {
+      call.update(participants);
+      if (stageRoom?.id === roomId) stageRoom.participants = participants;
+    } else renderStage();
+  });
+  on('signal', (data) => call.handleSignal(data));
+}
+
+// ---------- chamada ----------
+
+let stageRoom = null; // o canal da chamada, mesmo quando outro servidor está aberto
+
+const call = new Call({
+  post,
+  onChange: renderStage,
+  onError: toast,
+  onLevels(levels) {
+    for (const el of document.querySelectorAll('[data-cid]')) {
+      const level = levels.get(el.dataset.cid) ?? 0;
+      el.classList.toggle('speaking', level > 0.12);
+      if (el.classList.contains('tile')) el.style.setProperty('--level', level.toFixed(2));
+    }
+  },
+});
+
+function tile(person, here) {
+  const self = person.cid === call.cid;
+  const status = h('span', { className: 'status' });
+  if (person.muted) status.append(icon('mic-off'), 'mudo');
+  const el = h('div', { className: 'tile' }, hex(person.name),
+    h('span', { className: 'name', textContent: self ? `${person.name} (você)` : person.name }),
+    status, h('span', { className: 'vu' }));
+  el.dataset.cid = person.cid;
+  if (person.screenId && here && !self && !call.peers.get(person.cid)?.watching) {
+    const button = h('button', { className: 'watch', textContent: 'Assistir' });
+    button.setAttribute('aria-label', `Assistir à tela de ${person.name}`);
+    button.addEventListener('click', () => {
+      for (const [peerId, peer] of call.peers) if (peer.watching) call.watch(peerId, false);
+      call.watch(person.cid, true);
+    });
+    status.replaceWith(button);
+  } else if (person.screenId) {
+    status.replaceChildren(h('span', { className: 'tag', textContent: 'TRANSMITINDO' }));
+  }
+  return el;
+}
+
+function renderConsole() {
+  document.querySelector('.console').classList.toggle('live', call.active);
+  for (const button of document.querySelectorAll('.in-call')) button.hidden = !call.active;
+  $('quality').hidden = !call.screen;
+  $('call-place').textContent = `Conectado em ${stageRoom?.name ?? 'voz'}`;
+  $('call-place').title = 'Abrir o canal da chamada';
+  setButton('mute', call.muted ? 'mic-off' : 'mic', call.muted ? 'Ligar microfone' : 'Silenciar');
+  $('mute').classList.toggle('off', call.muted);
+  setButton('deafen', call.deafened ? 'sound-off' : 'sound', call.deafened ? 'Ligar som' : 'Desligar som');
+  $('deafen').classList.toggle('off', call.deafened);
+  setButton('share', 'screen', call.screen ? 'Parar transmissão' : 'Transmitir tela');
+  $('share').classList.toggle('sharing', Boolean(call.screen));
+}
+
+function renderStage() {
+  renderConsole();
+  const room = currentRoom();
+  const here = Boolean(room) && call.active && call.roomId === room.id;
+  const stage = here ? call.stage() : null;
+
+  const video = $('video');
+  $('screen').hidden = !stage;
+  if (video.srcObject !== (stage?.stream ?? null)) {
+    video.srcObject = stage?.stream ?? null;
+    if (stage?.stream) video.play().catch(() => {});
+  }
+  video.muted = Boolean(stage?.own) || call.deafened;
+  if (!stage) $('screen-stats').textContent = '';
+  if (!room) return;
+
+  $('stage').hidden = room.kind !== 'voice';
+  $('stage').classList.toggle('watching', Boolean(stage));
+  const people = room.participants;
+  $('tiles').replaceChildren(...people.map((person) => tile(person, here)));
+
+  document.querySelector('.join').hidden = here;
+  $('join-call').textContent = call.active ? 'Mudar para este canal' : 'Entrar na chamada';
+  $('stage-hint').textContent = !people.length ? 'O canal está vazio. Entre e chame a galera.'
+    : people.some((person) => person.screenId) ? 'Tem transmissão rolando. Entre para assistir.' : '';
+
+  if (!stage) return;
+  $('video-wait').hidden = Boolean(stage.stream);
+  const { viewers } = call;
+  $('screen-name').textContent = stage.own
+    ? `Sua transmissão, ${viewers === 1 ? '1 pessoa assistindo' : `${viewers} pessoas assistindo`}`
+    : `Tela de ${stage.name}`;
+  $('unwatch').hidden = $('volume-label').hidden = Boolean(stage.own);
+}
+
+async function refreshStats() {
+  if (call.active) {
+    const stats = await call.stats().catch(() => null);
+    $('screen-stats').textContent = !stats?.width ? ''
+      : [`${stats.width}×${stats.height}`, `${stats.fps} fps`,
+        stats.mbps == null ? null : `${stats.mbps.toFixed(1).replace('.', ',')} Mb/s`].filter(Boolean).join(' · ');
+  }
+  setTimeout(refreshStats, 2000);
+}
+refreshStats();
+
+onClick('join-call', async () => {
+  if (!state.cid) throw new Error('Ainda conectando ao servidor. Tente de novo em instantes.');
+  const button = $('join-call');
+  button.disabled = true;
+  try {
+    const room = currentRoom();
+    stageRoom = { ...room, groupId: state.group.id };
+    await call.join(room.id, state.cid);
+    renderStage();
+  } finally {
+    button.disabled = false;
+  }
+});
+onClick('leave-call', () => call.leave());
+onClick('mute', () => call.toggleMute());
+onClick('deafen', () => call.toggleDeafen());
+onClick('call-place', () => openGroup(stageRoom.groupId, stageRoom.id));
+onClick('unwatch', () => call.watch(call.stage().peerId, false));
+onClick('fullscreen', () => (document.fullscreenElement ? document.exitFullscreen() : $('screen').requestFullscreen()));
+$('volume').addEventListener('input', (event) => { $('video').volume = Number(event.target.value); });
+
+// ---------- qualidade ----------
+
+for (const [key, preset] of Object.entries(QUALITIES)) {
+  $('quality-options').append(h('label', { className: 'option' },
+    h('input', { type: 'radio', name: 'quality', value: key }),
+    h('span', {}, h('strong', { textContent: preset.label }), ` ${preset.detail}`),
+    h('small', { textContent: `até ${String(preset.mbps).replace('.', ',')} Mb/s` })));
+}
+let applyQuality = null;
+function openQuality(title, ok, action) {
+  const saved = localStorage.getItem('qualidade');
+  const current = call.screen ? call.quality : (QUALITIES[saved] ? saved : 'fluida');
+  $('quality-title').textContent = title;
+  $('quality-ok').textContent = ok;
+  $('quality-options').querySelector(`[value=${current}]`).checked = true;
+  applyQuality = action;
+  $('quality-dialog').showModal();
+}
+// Direto no clique: o navegador só abre a escolha de tela a partir de um gesto.
+onClick('quality-ok', async () => {
+  const choice = $('quality-options').querySelector(':checked').value;
+  localStorage.setItem('qualidade', choice);
+  await applyQuality(choice);
+});
+onClick('share', () => {
+  if (call.screen) return call.stopShare();
+  openQuality('Transmitir tela', 'Escolher tela', (choice) => call.startShare(choice));
+});
+onClick('quality', () => openQuality('Mudar qualidade', 'Aplicar', (choice) => call.changeQuality(choice)));
+
+for (const button of document.querySelectorAll('dialog [id$=-cancel]')) {
+  button.addEventListener('click', () => button.closest('dialog').close(''));
+}
+
+// ---------- programa para PC ----------
+
+$('switch-connection').hidden = !window.desktop;
+onClick('switch-connection', () => window.desktop.home());
+
+// ---------- início ----------
+
+setAuthMode(new URLSearchParams(location.search).has('convite'));
+api('GET', '/api/me').then(showApp, showAuth);

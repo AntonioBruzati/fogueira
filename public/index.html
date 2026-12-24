@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090c12">
+  <title>Fogueira</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 5h16v11h-9l-4 4v-4H4zM8 9h8M8 12h5"/></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 3h6v11H9zM5 11v3l3 4h8l3-4v-3M12 18v3"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M9 3h6v11H9zM5 11v3l3 4h8l3-4v-3M12 18v3M3 3l18 18"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-5v16l-5-5H4zM17 8l2 4-2 4"/></symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24"><path d="M4 9h4l5-5v16l-5-5H4zM16 9l5 6M21 9l-5 6"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 13V7M9 10l3-3 3 3"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24"><path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><path d="M6 5h5v5H6zM3 19v-3l3-2h5l3 2v3M15 6h4v4h-4M17 14h2l2 2v3"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M13 4v6h4V4zM4 17h3M11 17h9M7 14v6h4v-6z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h16"/></symbol>
+  </svg>
+
+  <main id="auth" class="auth" hidden>
+    <div class="auth-intro">
+      <img src="icon.svg" alt="" width="84" height="84">
+      <h1>Fogueira</h1>
+      <p>Seu servidor de voz, chat e transmissão de tela em até 4K a 60 fps.</p>
+    </div>
+    <form id="auth-form" class="card">
+      <h2 id="auth-title">Entrar</h2>
+      <label>Nome de usuário
+        <input name="name" autocomplete="username" required minlength="2" maxlength="24" autocapitalize="none" spellcheck="false">
+      </label>
+      <label>Senha
+        <input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200">
+      </label>
+      <p id="auth-error" class="error" role="alert"></p>
+      <button class="primary" id="auth-submit">Entrar</button>
+      <button type="button" class="link" id="auth-switch">Ainda não tenho conta</button>
+    </form>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <header class="top">
+      <img src="icon.svg" alt="Fogueira" width="34" height="34">
+      <nav id="servers" class="servers" aria-label="Servidores"></nav>
+      <button id="new-server" class="ghost"><svg><use href="#i-plus"/></svg><span>Criar servidor</span></button>
+      <button id="join-server" class="ghost">Usar convite</button>
+    </header>
+
+    <section id="welcome" class="welcome" hidden>
+      <h2>Crie seu primeiro servidor</h2>
+      <p>Ele já vem com um canal de texto e um de voz. Se alguém te chamou, use o convite.</p>
+      <div class="row">
+        <button id="welcome-new" class="primary">Criar servidor</button>
+        <button id="welcome-join">Usar convite</button>
+      </div>
+    </section>
+
+    <div id="space" class="space">
+      <aside id="channels" class="channels" aria-label="Canais">
+        <div class="server-head">
+          <h1 id="server-name"></h1>
+          <button id="server-settings" class="icon" aria-label="Configurações do servidor" title="Configurações do servidor"><svg><use href="#i-gear"/></svg></button>
+        </div>
+        <button id="invite" class="primary">Convidar pessoas</button>
+        <div class="section">
+          <h2>Canais de texto</h2>
+          <button id="new-text" class="icon" aria-label="Criar canal de texto" title="Criar canal de texto"><svg><use href="#i-plus"/></svg></button>
+        </div>
+        <ul id="text-channels"></ul>
+        <div class="section">
+          <h2>Canais de voz</h2>
+          <button id="new-voice" class="icon" aria-label="Criar canal de voz" title="Criar canal de voz"><svg><use href="#i-plus"/></svg></button>
+        </div>
+        <ul id="voice-channels"></ul>
+      </aside>
+
+      <main class="view">
+        <div class="view-head">
+          <button id="toggle-channels" class="icon" aria-label="Mostrar canais" aria-expanded="false"><svg><use href="#i-menu"/></svg></button>
+          <svg class="kind"><use id="room-icon" href="#i-text"/></svg>
+          <h2 id="room-name"></h2>
+          <span class="grow"></span>
+          <button id="delete-room" class="link" hidden>Apagar canal</button>
+          <button id="people" class="icon" aria-label="Mostrar membros" title="Membros" aria-expanded="true"><svg><use href="#i-people"/></svg></button>
+        </div>
+        <div id="room" class="room">
+          <section id="stage" class="stage" aria-label="Chamada">
+            <figure id="screen" class="screen" hidden>
+              <video id="video" autoplay playsinline></video>
+              <p id="video-wait" class="video-wait">Conectando à transmissão…</p>
+              <figcaption>
+                <span id="screen-name"></span>
+                <span id="screen-stats" class="stats"></span>
+                <span class="grow"></span>
+                <label id="volume-label">Som <input id="volume" type="range" min="0" max="1" step="0.05" value="1"></label>
+                <button id="fullscreen">Tela cheia</button>
+                <button id="unwatch">Parar de assistir</button>
+              </figcaption>
+            </figure>
+            <div id="tiles" class="tiles"></div>
+            <div class="join">
+              <p id="stage-hint"></p>
+              <button id="join-call" class="primary big">Entrar na chamada</button>
+            </div>
+          </section>
+
+          <section class="chat" aria-label="Mensagens">
+            <div id="log" class="log">
+              <button id="older" class="link" hidden>Ver mensagens anteriores</button>
+              <ol id="messages"></ol>
+            </div>
+            <p id="typing" class="typing" aria-live="polite"></p>
+            <form id="composer" class="composer">
+              <label class="sr" for="draft">Mensagem</label>
+              <textarea id="draft" rows="1" maxlength="4000"></textarea>
+              <button class="primary">Enviar</button>
+            </form>
+          </section>
+        </div>
+      </main>
+
+      <aside id="people-panel" class="people" aria-label="Membros">
+        <div id="members"></div>
+        <button id="leave-server" class="link danger-text">Sair do servidor</button>
+      </aside>
+    </div>
+
+    <footer class="console">
+      <span id="me" class="me"></span>
+      <button id="logout" class="link">Sair da conta</button>
+      <button id="switch-connection" class="link" hidden>Trocar conexão</button>
+      <span class="grow"></span>
+      <button id="call-place" class="call-place in-call"></button>
+      <button id="mute" class="in-call"><svg><use href="#i-mic"/></svg><span></span></button>
+      <button id="deafen" class="in-call"><svg><use href="#i-sound"/></svg><span></span></button>
+      <button id="share" class="in-call"><svg><use href="#i-screen"/></svg><span></span></button>
+      <button id="quality" class="in-call"><svg><use href="#i-gear"/></svg><span>Qualidade</span></button>
+      <button id="leave-call" class="in-call danger"><svg><use href="#i-leave"/></svg><span>Desconectar</span></button>
+    </footer>
+  </div>
+
+  <dialog id="prompt">
+    <form method="dialog">
+      <h2 id="prompt-title"></h2>
+      <p id="prompt-text"></p>
+      <label id="prompt-field"><span id="prompt-label"></span><input id="prompt-input" autocomplete="off"></label>
+      <div class="row end">
+        <button type="button" id="prompt-cancel">Cancelar</button>
+        <button class="primary" id="prompt-ok" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="server-dialog">
+    <form method="dialog">
+      <h2 id="server-title"></h2>
+      <label>Nome do servidor <input id="server-input" required minlength="2" maxlength="40" autocomplete="off"></label>
+      <fieldset><legend>Cor do servidor</legend><div id="server-colors" class="colors"></div></fieldset>
+      <div id="server-owner" class="owner">
+        <button type="button" id="renew-invite">Gerar convite novo</button>
+        <button type="button" id="delete-server" class="danger">Apagar servidor</button>
+      </div>
+      <div class="row end">
+        <button type="button" id="server-cancel">Cancelar</button>
+        <button class="primary" id="server-ok" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="quality-dialog">
+    <form method="dialog">
+      <h2 id="quality-title">Transmitir tela</h2>
+      <fieldset id="quality-options"><legend>Qualidade da imagem</legend></fieldset>
+      <p class="note">A taxa vale para cada pessoa assistindo: com 3 pessoas a 8 Mb/s, você envia 24 Mb/s.</p>
+      <div class="row end">
+        <button type="button" id="quality-cancel">Cancelar</button>
+        <button class="primary" id="quality-ok" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

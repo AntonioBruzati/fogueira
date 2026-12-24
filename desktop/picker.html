@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:">
+  <title>Escolher o que transmitir</title>
+  <link rel="stylesheet" href="../public/style.css">
+  <link rel="stylesheet" href="desktop.css">
+  <script type="module" src="picker.js"></script>
+</head>
+<body class="picker">
+  <main>
+    <h2>Telas</h2>
+    <div id="screens" class="sources"></div>
+    <h2>Janelas</h2>
+    <div id="windows" class="sources"></div>
+  </main>
+  <footer>
+    <label><input type="checkbox" id="sound"> Transmitir o som do PC</label>
+    <small>Inclui as vozes da chamada: quem assiste pode ouvir eco.</small>
+    <button id="cancel">Cancelar</button>
+  </footer>
+</body>
+</html>
