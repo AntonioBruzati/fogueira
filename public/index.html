@@ -162,11 +162,11 @@
   <dialog id="invite-dialog">
     <form method="dialog">
       <h2 id="invite-title"></h2>
-      <label>Link do convite <input id="invite-link" readonly></label>
+      <label id="invite-field">Link do convite <input id="invite-link" readonly></label>
       <p id="invite-text" class="note"></p>
       <div id="internet-box" class="owner" hidden>
-        <p id="internet-text"></p>
         <button type="button" id="internet"></button>
+        <button type="button" id="same-network">Na mesma rede que eu</button>
       </div>
       <div class="row end">
         <button type="button" id="invite-cancel">Fechar</button>

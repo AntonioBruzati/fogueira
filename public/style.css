@@ -217,6 +217,8 @@ dialog label { display: grid; gap: 6px; }
 dialog p:empty { display: none; }
 fieldset { display: grid; gap: 6px; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0 0 8px; color: var(--dim); }
+#internet-box { flex-direction: column; border-top: 0; padding-top: 0; }
+#internet-box button { min-height: 46px; }
 .colors { display: flex; gap: 12px; }
 .colors label { cursor: pointer; }
 .colors input { position: absolute; opacity: 0; }

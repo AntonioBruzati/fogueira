@@ -13,7 +13,7 @@ Na primeira vez que você hospedar, o Windows pergunta se a Fogueira pode usar a
 
 ### Amigos em outras redes
 
-1. Com o servidor ligado, clique em **Convidar pessoas** e em **Abrir para a internet**.
+1. Com o servidor ligado, clique em **Convidar pessoas** e em **Em outra casa: criar link da internet**.
 2. Mande o link `https://….trycloudflare.com/?convite=…`. Seu amigo cola em **Conectar a um amigo** ou abre direto no navegador.
 
 O que saber:

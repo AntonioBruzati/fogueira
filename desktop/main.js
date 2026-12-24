@@ -13,7 +13,7 @@ const ICON = file('icon.png');
 const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 const CLOUDFLARED = app.isPackaged
   ? join(process.resourcesPath, 'cloudflared.exe') : join(app.getAppPath(), 'vendor', 'cloudflared.exe');
-const FIRST_PORT = 3000;
+const FIRST_PORT = Number(process.env.FOGUEIRA_PORT) || 3000;
 
 let win = null;
 let tray = null;

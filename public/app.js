@@ -289,23 +289,26 @@ onClick('delete-server', async () => {
 });
 /** No programa para PC: { hosting, publicUrl, others, internet }. No navegador, nada. */
 let desktopInfo = null;
+let sameNetwork = false; // a pessoa pediu o link que só vale dentro de casa
 
 function renderInvite() {
   const { hosting = false, internet = false, others = [], publicUrl } = desktopInfo ?? {};
-  $('invite-title').textContent = `Convidar para ${state.group.name}`;
+  // Um link local copiado sem querer não abre para quem está em outra casa: primeiro, a pergunta.
+  const choosing = hosting && !internet && !sameNetwork;
+  $('invite-title').textContent = choosing ? 'Onde está seu amigo?' : `Convidar para ${state.group.name}`;
   $('invite-link').value = `${publicUrl ?? location.origin}/?convite=${state.group.invite}`;
-  $('invite-text').textContent = !hosting ? 'Quem abrir este link pode entrar no servidor.'
-    : internet
-      ? 'Funciona de qualquer rede, na Fogueira do PC ou no navegador. O link muda sempre que você liga o acesso de novo.'
-      : `Este link só funciona na mesma rede que a sua, colado em "Conectar a um amigo".${others.length ? ` Outros endereços deste PC: ${others.join(', ')}.` : ''}`;
+  $('invite-field').hidden = $('invite-copy').hidden = choosing;
+  $('invite-text').textContent = choosing ? ''
+    : !hosting ? 'Quem abrir este link pode entrar no servidor.'
+      : internet
+        ? 'Funciona de qualquer rede, na Fogueira do PC ou no navegador. Deixe o programa aberto: se você fechar ou desligar o acesso, este link para de funcionar.'
+        : `Só funciona na mesma rede que a sua, colado em "Conectar a um amigo" na Fogueira do PC.${others.length ? ` Outros endereços deste PC: ${others.join(', ')}.` : ''}`;
   $('internet-box').hidden = !hosting;
-  $('internet-text').textContent = internet
-    ? 'Acesso pela internet ligado. Só cria conta quem tiver um convite.'
-    : 'Tem amigos em outras redes? Crie um link que funciona de qualquer lugar.';
-  $('internet').textContent = internet ? 'Desligar' : 'Abrir para a internet';
+  $('internet').textContent = internet ? 'Desligar acesso pela internet' : 'Em outra casa: criar link da internet';
+  $('internet').classList.toggle('primary', !internet);
+  $('same-network').hidden = !choosing;
   $('internet-badge').hidden = !internet;
 }
-
 async function refreshDesktop() {
   desktopInfo = await window.desktop?.info() ?? null;
   $('internet-badge').hidden = !desktopInfo?.internet;
@@ -313,10 +316,11 @@ async function refreshDesktop() {
 }
 
 async function openInvite() {
+  sameNetwork = false;
   await refreshDesktop();
   renderInvite();
   $('invite-dialog').showModal();
-  $('invite-link').select();
+  if (!$('invite-field').hidden) $('invite-link').select();
 }
 onClick('invite', openInvite);
 onClick('internet-badge', () => state.group && openInvite());
@@ -324,7 +328,8 @@ onClick('internet', async () => {
   const button = $('internet');
   const opening = !desktopInfo.internet;
   button.disabled = true;
-  if (opening) button.textContent = 'Abrindo, leva uns 15 segundos…';
+  if (opening) button.textContent = 'Criando o link, leva uns 15 segundos…';
+  else sameNetwork = false;
   try {
     const { error } = await window.desktop.internet(opening);
     if (error) throw new Error(error);
@@ -333,6 +338,7 @@ onClick('internet', async () => {
     await refreshDesktop();
   }
 });
+onClick('same-network', () => { sameNetwork = true; renderInvite(); });
 onClick('invite-copy', async () => {
   try {
     await navigator.clipboard.writeText($('invite-link').value);
