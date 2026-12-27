@@ -51,6 +51,7 @@ Testes: `npm test`
 - Chamada de voz com medidor do volume real de cada pessoa
 - Transmissão de tela com som, de 720p a 4K, com troca de qualidade ao vivo e medidor real de resolução, fps e Mb/s
 - Vídeo enviado só para quem clica em **Assistir**
+- Várias telas ao mesmo tempo, em grade ou com uma ampliada, cada uma com seu volume
 
 ## Qualidade da transmissão
 

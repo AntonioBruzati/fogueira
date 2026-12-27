@@ -808,10 +808,7 @@ function tile(person, here) {
   if (person.screenId && here && !self && !call.peers.get(person.cid)?.watching) {
     const button = h('button', { className: 'watch', textContent: 'Assistir' });
     button.setAttribute('aria-label', `Assistir à tela de ${person.name}`);
-    button.addEventListener('click', () => {
-      for (const [peerId, peer] of call.peers) if (peer.watching) call.watch(peerId, false);
-      call.watch(person.cid, true);
-    });
+    button.addEventListener('click', () => call.watch(person.cid, true));
     status.replaceWith(button);
   } else if (person.screenId) {
     status.replaceChildren(h('span', { className: 'tag', textContent: 'TRANSMITINDO' }));
@@ -834,24 +831,95 @@ function renderConsole() {
   $('share').classList.toggle('sharing', Boolean(call.screen));
 }
 
+// ---------- telas assistidas ----------
+
+const screens = new Map(); // peerId -> quadro na página; cada um continua tocando enquanto os outros mudam
+const volumes = new Map();
+let focused = null; // a tela ampliada, quando há mais de uma
+
+const fullscreen = (el) => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen())
+  .catch(() => toast('Não foi possível abrir em tela cheia.'));
+
+function screenButton(iconName, label, action) {
+  const button = h('button', { title: label }, icon(iconName), h('span', { textContent: label }));
+  button.setAttribute('aria-label', label);
+  button.addEventListener('click', action);
+  return button;
+}
+
+function setFocus(peerId) {
+  focused = focused === peerId ? null : peerId;
+  renderStage();
+}
+
+function createScreen({ peerId, own }) {
+  const video = h('video', { autoplay: true, playsInline: true, volume: volumes.get(peerId) ?? 1 });
+  video.addEventListener('click', () => { if (screens.size > 1) setFocus(peerId); });
+  const wait = h('p', { className: 'video-wait', textContent: 'Conectando à transmissão…' });
+  const name = h('span', { className: 'screen-name' });
+  const stats = h('span', { className: 'stats' });
+  const volume = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: video.volume });
+  volume.addEventListener('input', () => {
+    video.volume = Number(volume.value);
+    volumes.set(peerId, video.volume);
+  });
+  const focus = screenButton('focus', 'Ampliar', () => setFocus(peerId));
+  const el = h('figure', { className: 'screen' }, video, wait);
+  el.append(h('figcaption', {}, name, stats, h('span', { className: 'grow' }),
+    own ? null : h('label', {}, 'Som ', volume), focus,
+    screenButton('full', 'Tela cheia', () => fullscreen(el)),
+    own ? null : screenButton('close', 'Parar de assistir', () => call.watch(peerId, false))));
+  return { el, video, wait, name, stats, focus };
+}
+
+function renderScreens(stages) {
+  const wanted = new Set(stages.map((stage) => stage.peerId));
+  for (const [peerId, view] of screens) {
+    if (wanted.has(peerId)) continue;
+    view.video.srcObject = null;
+    view.el.remove();
+    screens.delete(peerId);
+  }
+  if (stages.length < 2 || !wanted.has(focused)) focused = null;
+  const { viewers } = call;
+  for (const stage of stages) {
+    let view = screens.get(stage.peerId);
+    if (!view) {
+      view = createScreen(stage);
+      screens.set(stage.peerId, view);
+      $('screen-grid').append(view.el);
+    }
+    const { el, video, focus } = view;
+    if (video.srcObject !== stage.stream) {
+      video.srcObject = stage.stream;
+      if (stage.stream) video.play().catch(() => {});
+    }
+    video.muted = Boolean(stage.own) || call.deafened;
+    view.wait.hidden = Boolean(stage.stream);
+    view.name.textContent = !stage.own ? `Tela de ${stage.name}`
+      : `Sua transmissão, ${viewers === 1 ? '1 pessoa assistindo' : `${viewers} pessoas assistindo`}`;
+    const big = focused === stage.peerId;
+    el.classList.toggle('focused', big);
+    focus.hidden = stages.length < 2;
+    focus.title = focus.lastChild.textContent = big ? 'Voltar à grade' : 'Ampliar';
+    focus.setAttribute('aria-label', `${focus.title}: ${view.name.textContent}`);
+  }
+  $('screens').hidden = !stages.length;
+  $('all-screens').hidden = stages.length < 2;
+  $('screen-grid').classList.toggle('focusing', focused !== null);
+  $('screen-grid').style.setProperty('--others', Math.max(1, stages.length - 1));
+}
+
 function renderStage() {
   renderConsole();
   const room = currentRoom();
   const here = Boolean(room) && call.active && call.roomId === room.id;
-  const stage = here ? call.stage() : null;
-
-  const video = $('video');
-  $('screen').hidden = !stage;
-  if (video.srcObject !== (stage?.stream ?? null)) {
-    video.srcObject = stage?.stream ?? null;
-    if (stage?.stream) video.play().catch(() => {});
-  }
-  video.muted = Boolean(stage?.own) || call.deafened;
-  if (!stage) $('screen-stats').textContent = '';
+  const stages = here ? call.stages() : [];
+  renderScreens(stages);
   if (!room) return;
 
   $('stage').hidden = room.kind !== 'voice';
-  $('stage').classList.toggle('watching', Boolean(stage));
+  $('stage').classList.toggle('watching', stages.length > 0);
   const people = room.participants;
   $('tiles').replaceChildren(...people.map((person) => tile(person, here)));
 
@@ -859,23 +927,17 @@ function renderStage() {
   $('join-call').textContent = call.active ? 'Mudar para este canal' : 'Entrar na chamada';
   $('stage-hint').textContent = !people.length ? 'O canal está vazio. Entre e chame a galera.'
     : people.some((person) => person.screenId) ? 'Tem transmissão rolando. Entre para assistir.' : '';
-
-  if (!stage) return;
-  $('video-wait').hidden = Boolean(stage.stream);
-  const { viewers } = call;
-  $('screen-name').textContent = stage.own
-    ? `Sua transmissão, ${viewers === 1 ? '1 pessoa assistindo' : `${viewers} pessoas assistindo`}`
-    : `Tela de ${stage.name}`;
-  $('unwatch').hidden = $('volume-label').hidden = Boolean(stage.own);
 }
 
 async function refreshStats() {
-  if (call.active) {
-    const stats = await call.stats().catch(() => null);
-    $('screen-stats').textContent = !stats?.width ? ''
+  await Promise.all(call.stages().map(async (stage) => {
+    const stats = await call.stats(stage).catch(() => null);
+    const view = screens.get(stage.peerId);
+    if (!view) return;
+    view.stats.textContent = !stats?.width ? ''
       : [`${stats.width}×${stats.height}`, `${stats.fps} fps`,
         stats.mbps == null ? null : `${stats.mbps.toFixed(1).replace('.', ',')} Mb/s`].filter(Boolean).join(' · ');
-  }
+  }));
   setTimeout(refreshStats, 2000);
 }
 refreshStats();
@@ -897,9 +959,7 @@ onClick('leave-call', () => call.leave());
 onClick('mute', () => call.toggleMute());
 onClick('deafen', () => call.toggleDeafen());
 onClick('call-place', () => openGroup(stageRoom.groupId, stageRoom.id));
-onClick('unwatch', () => call.watch(call.stage().peerId, false));
-onClick('fullscreen', () => (document.fullscreenElement ? document.exitFullscreen() : $('screen').requestFullscreen()));
-$('volume').addEventListener('input', (event) => { $('video').volume = Number(event.target.value); });
+onClick('all-screens', () => fullscreen($('screens')));
 
 // ---------- qualidade ----------
 

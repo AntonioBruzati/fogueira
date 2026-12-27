@@ -422,20 +422,19 @@ export class Call {
 
   get viewers() { return [...this.peers.values()].filter((peer) => peer.viewer).length; }
 
-  /** O que mostrar no palco: a tela que estou vendo ou, se nenhuma, a minha. */
-  stage() {
-    for (const [peerId, peer] of this.peers) {
-      if (!peer.watching) continue;
+  /** O que mostrar no palco: todas as telas que estou vendo ou, se nenhuma, a minha. */
+  stages() {
+    const watched = [...this.peers].filter(([, peer]) => peer.watching).map(([peerId, peer]) => {
       const info = this.info(peerId);
       return { peerId, name: info?.name ?? '', stream: peer.streams.get(info?.screenId) ?? null };
-    }
-    return this.screen ? { peerId: this.cid, name: 'você', own: true, stream: this.screen } : null;
+    });
+    if (watched.length || !this.screen) return watched;
+    return [{ peerId: this.cid, name: 'você', own: true, stream: this.screen }];
   }
 
-  /** Resolução, quadros e taxa reais, medidos na conexão. */
-  async stats() {
-    const stage = this.stage();
-    if (!stage?.stream) return null;
+  /** Resolução, quadros e taxa reais de uma tela, medidos na conexão. */
+  async stats(stage) {
+    if (!stage.stream) return null;
     const peer = stage.own
       ? [...this.peers.values()].find((item) => item.viewer)
       : this.peers.get(stage.peerId);

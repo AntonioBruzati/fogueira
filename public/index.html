@@ -22,6 +22,9 @@
     <symbol id="i-people" viewBox="0 0 24 24"><path d="M9.5 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M2.5 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16.5 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M12 8.500v3.500M5 15.500V12h14v3.500"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M5.500 12a6.500 6.500 0 1 0 13 0 6.500 6.500 0 1 0-13 0M9.500 12a2.500 2.500 0 1 0 5 0 2.500 2.500 0 1 0-5 0"/><path stroke-width="3.500" stroke-linecap="butt" d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.900 4.900l2.500 2.500M16.600 16.600l2.500 2.500M19.100 4.900l-2.500 2.500M7.400 16.600l-2.500 2.500"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="i-focus" viewBox="0 0 24 24"><path d="M3 4h18v10H3zM3 19h4M10 19h4M17 19h4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h16"/></symbol>
   </svg>
 
@@ -105,23 +108,13 @@
           <svg class="kind"><use id="room-icon" href="#i-text"/></svg>
           <h2 id="room-name"></h2>
           <span class="grow"></span>
+          <button id="all-screens" hidden><svg><use href="#i-full"/></svg><span>Ver todas em tela cheia</span></button>
           <button id="delete-room" class="link" hidden>Apagar canal</button>
           <button id="people" class="icon" aria-label="Mostrar membros" title="Membros" aria-expanded="true"><svg><use href="#i-people"/></svg></button>
         </div>
         <div id="room" class="room">
           <section id="stage" class="stage" aria-label="Chamada">
-            <figure id="screen" class="screen" hidden>
-              <video id="video" autoplay playsinline></video>
-              <p id="video-wait" class="video-wait">Conectando à transmissão…</p>
-              <figcaption>
-                <span id="screen-name"></span>
-                <span id="screen-stats" class="stats"></span>
-                <span class="grow"></span>
-                <label id="volume-label">Som <input id="volume" type="range" min="0" max="1" step="0.05" value="1"></label>
-                <button id="fullscreen">Tela cheia</button>
-                <button id="unwatch">Parar de assistir</button>
-              </figcaption>
-            </figure>
+            <div id="screens" class="screens" hidden><div id="screen-grid" class="screen-grid"></div></div>
             <div id="tiles" class="tiles"></div>
             <div class="join">
               <p id="stage-hint"></p>
