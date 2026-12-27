@@ -1,11 +1,12 @@
 .home {
-  display: grid; align-content: center; justify-items: center; gap: 28px; padding: 24px;
-  background: linear-gradient(#141c2b 1px, transparent 1px) 0 0 / 44px 44px, linear-gradient(90deg, #141c2b 1px, transparent 1px) 0 0 / 44px 44px;
+  display: grid; grid-template-rows: auto 1fr auto auto; justify-items: center; align-items: center; gap: 12px; padding-bottom: 16px;
+  background: linear-gradient(rgb(10 10 11 / .86) 0 0), url(../public/mecatronica.svg) center / 880px;
   background-color: var(--void);
 }
-.home header { display: flex; align-items: center; gap: 18px; }
-.home h1 { font-size: 3.4rem; }
-.home main { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; width: min(780px, 100%); }
+.home header { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 28px; width: 100%; padding: 22px 24px; background: var(--senai); }
+.home .senai { height: 68px; }
+.home h1 { font-size: 2.8rem; line-height: 1; padding-top: 6px; }
+.home main { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; width: min(780px, calc(100% - 48px)); }
 .home .card { align-content: space-between; }
 .home .card p { color: var(--dim); }
 .home .error { max-width: 60ch; text-align: center; }

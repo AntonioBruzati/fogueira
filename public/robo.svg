@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 280">
+  <!-- Célula robotizada: braço, garra, esteira e sensor -->
+  <g fill="#ff0100" stroke="#fff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M8 264H592M290 234v30M530 234v30M476 128H582V262"/>
+    <path d="M60 264V236H150V264M78 236V204H132V236"/>
+    <rect x="250" y="206" width="320" height="28" rx="14"/>
+    <circle cx="264" cy="220" r="6"/><circle cx="322" cy="220" r="6"/><circle cx="380" cy="220" r="6"/><circle cx="438" cy="220" r="6"/><circle cx="496" cy="220" r="6"/><circle cx="556" cy="220" r="6"/>
+    <path d="M117 195 187 79 163 65 93 181Z"/><circle cx="105" cy="188" r="23"/><circle cx="105" cy="188" r="7"/>
+    <path d="M173 84 316 108 320 84 177 60Z"/><circle cx="175" cy="72" r="20"/><circle cx="175" cy="72" r="6"/>
+    <path d="M318 108v18M298 126h40M302 126v30l7 8M334 126v30l-7 8"/><circle cx="318" cy="96" r="14"/>
+    <rect x="448" y="120" width="28" height="16"/>
+  </g>
+  <g fill="#fff"><path d="M309 138h18v32h-18zM386 172h34v32h-34zM500 172h34v32h-34z"/></g>
+  <path stroke="#0a0a0b" stroke-width="4" stroke-dasharray="8 7" d="M462 140v62"/>
+</svg>

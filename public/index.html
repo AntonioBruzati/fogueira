@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090c12">
+  <meta name="theme-color" content="#ff0100">
   <title>Fogueira</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
@@ -11,26 +11,28 @@
 </head>
 <body>
   <svg hidden>
-    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 5h16v11h-9l-4 4v-4H4zM8 9h8M8 12h5"/></symbol>
-    <symbol id="i-voice" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 5h14v14H5zM2 9h3M2 15h3M19 9h3M19 15h3M9 9l3 3-3 3M13 15h2"/></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><path d="M1 12h4l1.5-5 3 10 3-10 3 10 3-10L20 12h3"/></symbol>
     <symbol id="i-mic" viewBox="0 0 24 24"><path d="M9 3h6v11H9zM5 11v3l3 4h8l3-4v-3M12 18v3"/></symbol>
     <symbol id="i-mic-off" viewBox="0 0 24 24"><path d="M9 3h6v11H9zM5 11v3l3 4h8l3-4v-3M12 18v3M3 3l18 18"/></symbol>
-    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-5v16l-5-5H4zM17 8l2 4-2 4"/></symbol>
-    <symbol id="i-sound-off" viewBox="0 0 24 24"><path d="M4 9h4l5-5v16l-5-5H4zM16 9l5 6M21 9l-5 6"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 8h5v8H4zM9 8l6-4v16l-6-4M18 9l2 3-2 3"/></symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24"><path d="M4 8h5v8H4zM9 8l6-4v16l-6-4M18 9l4 6M22 9l-4 6"/></symbol>
     <symbol id="i-screen" viewBox="0 0 24 24"><path d="M3 4h18v12H3zM8 20h8M12 13V7M9 10l3-3 3 3"/></symbol>
-    <symbol id="i-leave" viewBox="0 0 24 24"><path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/></symbol>
-    <symbol id="i-people" viewBox="0 0 24 24"><path d="M6 5h5v5H6zM3 19v-3l3-2h5l3 2v3M15 6h4v4h-4M17 14h2l2 2v3"/></symbol>
-    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M13 4v6h4V4zM4 17h3M11 17h9M7 14v6h4v-6z"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24"><path d="M12 3v8M7 6a8 8 0 1 0 10 0"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><path d="M9.5 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M2.5 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M16.5 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M12 8.500v3.500M5 15.500V12h14v3.500"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M5.500 12a6.500 6.500 0 1 0 13 0 6.500 6.500 0 1 0-13 0M9.500 12a2.500 2.500 0 1 0 5 0 2.500 2.500 0 1 0-5 0"/><path stroke-width="3.500" stroke-linecap="butt" d="M12 2v3.500M12 18.500V22M2 12h3.500M18.500 12H22M4.900 4.900l2.500 2.500M16.600 16.600l2.500 2.500M19.100 4.900l-2.500 2.500M7.400 16.600l-2.500 2.500"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h16"/></symbol>
   </svg>
 
   <main id="auth" class="auth" hidden>
     <div class="auth-intro">
-      <img src="icon.svg" alt="" width="84" height="84">
+      <img class="senai" src="senai.png" alt="SENAI" width="860" height="220">
       <h1>Fogueira</h1>
-      <p>Seu servidor de voz, chat e transmissão de tela em até 4K a 60 fps.</p>
+      <p>Voz, chat e transmissão de tela para a turma de Mecatrônica do SENAI-SP.</p>
+      <img class="robot" src="robo.svg" alt="" width="600" height="280">
     </div>
+    <div class="auth-side">
     <form id="auth-form" class="card">
       <h2 id="auth-title">Entrar</h2>
       <label>Nome de usuário
@@ -43,11 +45,14 @@
       <button class="primary" id="auth-submit">Entrar</button>
       <button type="button" class="link" id="auth-switch">Ainda não tenho conta</button>
     </form>
+    <p class="unofficial">Projeto pessoal, sem vínculo oficial com o SENAI.</p>
+    </div>
   </main>
 
   <div id="app" class="app" hidden>
     <header class="top">
-      <img src="icon.svg" alt="Fogueira" width="34" height="34">
+      <img class="senai" src="senai.png" alt="SENAI" width="860" height="220">
+      <span class="course">Mecatrônica</span>
       <nav id="servers" class="servers" aria-label="Servidores"></nav>
       <button id="new-server" class="ghost"><svg><use href="#i-plus"/></svg><span>Criar servidor</span></button>
       <button id="join-server" class="ghost">Usar convite</button>
@@ -64,21 +69,34 @@
 
     <div id="space" class="space">
       <aside id="channels" class="channels" aria-label="Canais">
-        <div class="server-head">
-          <h1 id="server-name"></h1>
-          <button id="server-settings" class="icon" aria-label="Configurações do servidor" title="Configurações do servidor"><svg><use href="#i-gear"/></svg></button>
+        <div class="bay">
+          <div class="server-head">
+            <h1 id="server-name"></h1>
+            <button id="server-settings" class="icon" aria-label="Configurações do servidor" title="Configurações do servidor"><svg><use href="#i-gear"/></svg></button>
+          </div>
+          <button id="invite" class="primary">Convidar pessoas</button>
+          <section class="module">
+            <div class="section">
+              <span id="text-led" class="led"></span>
+              <h2>Canais de texto</h2>
+              <button id="new-text" class="icon" aria-label="Criar canal de texto" title="Criar canal de texto"><svg><use href="#i-plus"/></svg></button>
+            </div>
+            <ul id="text-channels"></ul>
+          </section>
+          <section class="module">
+            <div class="section">
+              <span id="voice-led" class="led"></span>
+              <h2>Canais de voz</h2>
+              <button id="new-voice" class="icon" aria-label="Criar canal de voz" title="Criar canal de voz"><svg><use href="#i-plus"/></svg></button>
+            </div>
+            <ul id="voice-channels"></ul>
+          </section>
         </div>
-        <button id="invite" class="primary">Convidar pessoas</button>
-        <div class="section">
-          <h2>Canais de texto</h2>
-          <button id="new-text" class="icon" aria-label="Criar canal de texto" title="Criar canal de texto"><svg><use href="#i-plus"/></svg></button>
-        </div>
-        <ul id="text-channels"></ul>
-        <div class="section">
-          <h2>Canais de voz</h2>
-          <button id="new-voice" class="icon" aria-label="Criar canal de voz" title="Criar canal de voz"><svg><use href="#i-plus"/></svg></button>
-        </div>
-        <ul id="voice-channels"></ul>
+        <section class="system" aria-label="Estado do sistema">
+          <div><span id="link-led" class="led wait"></span><span id="link-text">Conectando…</span><output id="latency" title="Tempo de resposta do servidor"></output></div>
+          <svg class="trend" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><path id="trend"/></svg>
+          <div><span id="voice-link-led" class="led"></span><span id="voice-link-text">Fora de chamada</span></div>
+        </section>
       </aside>
 
       <main class="view">
@@ -133,6 +151,7 @@
     </div>
 
     <footer class="console">
+      <span id="me-led" class="led wait"></span>
       <span id="me" class="me"></span>
       <button id="logout" class="link">Sair da conta</button>
       <button id="switch-connection" class="link" hidden>Trocar conexão</button>

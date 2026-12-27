@@ -18,8 +18,8 @@ function icon(name) {
 }
 
 const initial = (name) => [...name][0].toUpperCase();
-const hex = (name) => {
-  const el = h('span', { className: 'hex', textContent: initial(name) });
+const chip = (name) => {
+  const el = h('span', { className: 'chip', textContent: initial(name) });
   el.setAttribute('aria-hidden', 'true');
   return el;
 };
@@ -200,11 +200,11 @@ async function openRoom(id) {
   renderMessages(true);
 }
 
-const COLOR_NAMES = ['Ciano', 'Coral', 'Âmbar', 'Verde', 'Orquídea', 'Prata'];
+const COLOR_NAMES = ['Vermelho', 'Coral', 'Rosa claro', 'Branco', 'Prata', 'Grafite'];
 $('server-colors').append(...COLOR_NAMES.map((name, index) => {
   const input = h('input', { type: 'radio', name: 'color', value: index });
   input.setAttribute('aria-label', name);
-  const label = h('label', { title: name }, input, h('span', { className: 'hex' }));
+  const label = h('label', { title: name }, input, h('span', { className: 'chip' }));
   label.dataset.color = index;
   return label;
 }));
@@ -398,12 +398,12 @@ function addRoom(room) {
 
 function renderServers() {
   $('servers').replaceChildren(...state.groups.map((group) => {
-    const tab = h('button', { className: 'server' }, hex(group.name), h('span', { textContent: group.name }));
+    const tab = h('button', { className: 'server' }, chip(group.name), h('span', { textContent: group.name }));
     tab.dataset.color = group.color;
     const current = group.id === state.group?.id;
     if (current) tab.setAttribute('aria-current', 'true');
     else if ([...state.unread.values()].includes(group.id)) {
-      tab.append(h('span', { className: 'dot', title: 'Mensagens novas' }));
+      tab.append(h('span', { className: 'led alert', title: 'Mensagens novas' }));
     }
     tab.addEventListener('click', () => openGroup(group.id).catch((err) => toast(err.message)));
     return tab;
@@ -425,7 +425,7 @@ function renderGroup() {
 }
 
 function rider(person) {
-  const el = h('li', {}, hex(person.name), h('span', { className: 'name', textContent: person.name }));
+  const el = h('li', {}, chip(person.name), h('span', { className: 'name', textContent: person.name }));
   el.dataset.cid = person.cid;
   if (person.screenId) el.append(h('span', { className: 'tag', textContent: 'TELA' }));
   else if (person.muted) el.append(icon('mic-off'));
@@ -439,13 +439,19 @@ function renderRooms() {
       const unread = state.unread.has(room.id);
       const button = h('button', { className: unread ? 'channel unread' : 'channel' },
         icon(kind), h('span', { textContent: room.name }));
-      if (unread) button.append(h('span', { className: 'dot', title: 'Mensagens novas' }));
+      if (unread) button.append(h('span', { className: 'led alert', title: 'Mensagens novas' }));
       if (room.id === state.roomId) button.setAttribute('aria-current', 'page');
       button.addEventListener('click', () => openRoom(room.id).catch((err) => toast(err.message)));
       return h('li', {}, button,
         room.participants.length ? h('ul', { className: 'riders' }, ...room.participants.map(rider)) : null);
     }));
   }
+  const light = (kind, on, className, title) => {
+    $(`${kind}-led`).className = on ? `led ${className}` : 'led';
+    $(`${kind}-led`).title = on ? title : '';
+  };
+  light('text', state.group.rooms.some((room) => state.unread.has(room.id)), 'alert', 'Mensagens novas');
+  light('voice', state.group.rooms.some((room) => room.participants.length), 'ok', 'Tem gente em chamada');
   const room = currentRoom();
   $('room-name').textContent = room?.name ?? '';
   $('room-icon').setAttribute('href', `#i-${room?.kind ?? 'text'}`);
@@ -455,7 +461,7 @@ function renderRooms() {
 
 function memberItem(member) {
   const el = h('li', { className: member.online ? 'on' : '' },
-    hex(member.name), h('span', { className: 'name', textContent: member.name }));
+    chip(member.name), h('span', { className: 'name', textContent: member.name }));
   if (member.id === state.group.ownerId) el.append(h('small', { textContent: 'dono' }));
   else if (isOwner()) {
     const button = h('button', { className: 'link', textContent: 'Remover' });
@@ -507,7 +513,7 @@ function renderMessages(toBottom = false) {
     const follows = !newDay && previous.userId === message.userId && message.at - previous.at < 5 * 60_000;
     const mine = message.userId === state.me.id;
     const item = h('li', { className: `message${mine ? ' mine' : ''}${follows ? ' follows' : ''}` },
-      follows ? null : hex(message.name),
+      follows ? null : chip(message.name),
       follows ? null : h('header', {}, h('strong', { textContent: message.name }), h('time', { textContent: time.format(message.at) })),
       h('p', {}, ...withLinks(message.text)));
     if (mine || isOwner()) {
@@ -596,6 +602,58 @@ function renderTyping() {
         : 'Várias pessoas estão escrevendo…';
 }
 
+// ---------- estado do sistema ----------
+
+const samples = []; // tempos de resposta do servidor, em ms; null = sem resposta
+let linked = false;
+let latencyTimer;
+let listening = false; // a escuta de eventos está de pé
+
+function setLinked(on) {
+  linked = on;
+  const led = on ? 'led ok' : 'led wait';
+  $('link-led').className = $('me-led').className = led;
+  $('link-text').textContent = on ? 'Servidor conectado' : 'Reconectando…';
+  $('me-led').title = $('link-text').textContent;
+  if (!on) $('latency').textContent = '';
+}
+
+async function measureLatency() {
+  if (state.me && !document.hidden) {
+    const start = performance.now();
+    const ok = await fetch('/saude', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((res) => res.ok, () => false);
+    const ms = Math.max(1, Math.round(performance.now() - start));
+    if (!ok) setLinked(false);
+    else if (listening && !linked) setLinked(true);
+    samples.push(ok ? ms : null);
+    if (samples.length > 30) samples.shift();
+    $('latency').textContent = ok && linked ? `${ms} ms` : '';
+    // A escala acompanha a maior medida, sem ampliar variações de poucos milissegundos.
+    const top = Math.max(20, ...samples);
+    let pen = 'M';
+    $('trend').setAttribute('d', samples.map((value, i) => {
+      if (value === null) { pen = 'M'; return ''; }
+      const point = `${pen}${((i + 30 - samples.length) * 100 / 29).toFixed(1)} ${(25 - value / top * 20).toFixed(1)}`;
+      pen = 'L';
+      return point;
+    }).join('') + 'h0'); // o h0 desenha um ponto quando só há uma medida
+  }
+  clearTimeout(latencyTimer);
+  latencyTimer = setTimeout(measureLatency, 5000);
+}
+
+function renderVoiceLink() {
+  const links = [...call.peers.values()].map((peer) => peer.pc.connectionState);
+  const failed = links.includes('failed');
+  const waiting = links.some((link) => link !== 'connected');
+  $('voice-link-led').className = !call.active ? 'led' : failed ? 'led alert' : waiting ? 'led wait' : 'led ok';
+  $('voice-link-text').textContent = !call.active ? 'Fora de chamada'
+    : failed ? 'Alguém sem conexão direta'
+      : waiting ? 'Ligando a chamada…'
+        : !links.length ? 'Só você na chamada'
+          : links.length === 1 ? 'Voz ligada a 1 pessoa' : `Voz ligada a ${links.length} pessoas`;
+}
+
 // ---------- tempo real ----------
 
 async function connect() {
@@ -604,6 +662,8 @@ async function connect() {
   let after = 0;
   let delay = 500;
   let first = true;
+  let held;
+  const alive = () => { clearTimeout(held); listening = true; if (!linked) { setLinked(true); measureLatency(); } };
   state.cid = null;
   while (mine === link) {
     try {
@@ -615,7 +675,10 @@ async function connect() {
         if (!first) recover(cid);
         first = false;
       }
+      // Sem novidades, o servidor segura a resposta: se não recusou logo, a escuta está de pé.
+      held = setTimeout(alive, 1000);
       const { events } = await api('GET', `/api/events?cid=${state.cid}&after=${after}`);
+      alive();
       for (const event of events) {
         if (mine !== link) return;
         after = event.id;
@@ -623,7 +686,10 @@ async function connect() {
       }
       delay = 500;
     } catch (err) {
+      clearTimeout(held);
       if (mine !== link) return;
+      listening = false;
+      setLinked(false);
       if (err.status === 410) state.cid = null; // ficou fora tempo demais: volta com outra identidade
       await pause(delay);
       delay = Math.min(delay * 2, 8000);
@@ -735,7 +801,7 @@ function tile(person, here) {
   if (here && !self && connection !== 'connected') {
     status.append(connection === 'failed' ? 'sem conexão direta' : 'conectando…');
   } else if (person.muted) status.append(icon('mic-off'), 'mudo');
-  const el = h('div', { className: 'tile' }, hex(person.name),
+  const el = h('div', { className: 'tile' }, chip(person.name),
     h('span', { className: 'name', textContent: self ? `${person.name} (você)` : person.name }),
     status, h('span', { className: 'vu' }));
   el.dataset.cid = person.cid;
@@ -754,6 +820,7 @@ function tile(person, here) {
 }
 
 function renderConsole() {
+  renderVoiceLink();
   document.querySelector('.console').classList.toggle('live', call.active);
   for (const button of document.querySelectorAll('.in-call')) button.hidden = !call.active;
   $('quality').hidden = !call.screen;
@@ -876,5 +943,6 @@ window.desktop?.onChange(refreshDesktop);
 
 // ---------- início ----------
 
+measureLatency();
 setAuthMode(Boolean(inviteCode));
 api('GET', '/api/me').then(showApp, showAuth);

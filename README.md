@@ -1,6 +1,6 @@
 # Fogueira
 
-Servidores com canais de texto e de voz, chat em tempo real e transmissão de tela em alta qualidade. Projeto original: nome, visual e código próprios, sem ligação com o Discord.
+Servidores com canais de texto e de voz, chat em tempo real e transmissão de tela em alta qualidade. Projeto original: nome, visual e código próprios, sem ligação com o Discord. O tema homenageia o curso de Mecatrônica do SENAI-SP; a logo e o nome SENAI pertencem à instituição, e este é um projeto pessoal, sem vínculo oficial.
 
 ## Programa para Windows (.exe)
 
@@ -45,6 +45,7 @@ Testes: `npm test`
 
 - Contas com senha protegida (scrypt) e sessão em cookie `HttpOnly`
 - Servidores com cor própria, convite por link, canais de texto e de voz e lista de membros
+- Painel de estado com medidas reais: conexão com o servidor, tempo de resposta e ligações de voz
 - O dono do servidor muda nome e cor, troca o convite, remove pessoas e apaga canais ou o servidor
 - Histórico de mensagens, aviso de não lidas, "está escrevendo" e presença
 - Chamada de voz com medidor do volume real de cada pessoa

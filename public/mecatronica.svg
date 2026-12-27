@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 620" width="880" height="620">
+  <!-- Prancha técnica: comando ladder, circuito pneumático, motor trifásico, engrenagens, sensor e CLP -->
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M60 50V230M340 50V230"/>
+    <path d="M60 85h60M132 85h78M222 85h72M322 85h18M120 72v26M132 72v26M210 72v26M222 72v26M298 72a24 24 0 0 0 0 26M318 72a24 24 0 0 1 0 26"/>
+    <path d="M60 140h60M132 140h162M322 140h18M120 127v26M132 127v26M116 154l20-28M298 127a24 24 0 0 0 0 26M318 127a24 24 0 0 1 0 26"/>
+    <path d="M60 195h60M132 195h78M222 195h72M322 195h18M120 182v26M132 182v26M210 182v26M222 182v26M206 209l20-28M298 182a24 24 0 0 0 0 26M318 182a24 24 0 0 1 0 26"/>
+    <path d="M480 60h200v56H480zM560 60v56M572 60v56M572 88h178M750 72v32M500 116v64h95v50M660 116v84h-45v30"/>
+    <path d="M530 230h100v50H530zM580 230v50M595 280v-50M615 230v50M542 230l26 50M568 230l-26 50M500 243h30v24h-30zM506 267l18-24M630 255l6-10 8 20 8-20 8 20 6-10M605 280v18M597 298h16l-8 12z"/>
+    <circle cx="140" cy="420" r="48"/><path d="M120 310v66M140 306v66M160 310v66M122 432v-24l18 16 18-16v24"/>
+    <circle cx="330" cy="440" r="46"/><circle cx="330" cy="440" r="14"/><circle cx="414" cy="388" r="37"/><circle cx="414" cy="388" r="10"/>
+    <path d="M560 400h80v80h-80zM600 412l28 28-28 28-28-28zM640 420h60M640 440h60M640 460h60"/>
+    <path d="M700 385h130v110H700zM718 385v-12M740 385v-12M762 385v-12M784 385v-12M806 385v-12M718 495v12M740 495v12M762 495v12M784 495v12M806 495v12M735 420h60v40h-60z"/>
+    <path d="M60 560h220M60 550v20M280 550v20M60 560l12-5v10zM280 560l-12-5v10z"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="12"><circle cx="330" cy="440" r="54" stroke-dasharray="14.14 14.14"/><circle cx="414" cy="388" r="45" stroke-dasharray="14.14 14.14"/></g>
+</svg>

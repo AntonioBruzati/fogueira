@@ -35,7 +35,7 @@ function showWindow() {
 function createWindow(options = {}) {
   const { webPreferences, ...rest } = options;
   const created = new BrowserWindow({
-    backgroundColor: '#090c12', icon: ICON, show: false, autoHideMenuBar: true, ...rest,
+    backgroundColor: '#0a0a0b', icon: ICON, show: false, autoHideMenuBar: true, ...rest,
     webPreferences: { sandbox: true, contextIsolation: true, ...webPreferences },
   });
   created.once('ready-to-show', () => created.show());
