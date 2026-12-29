@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createApp } from '../server/app.js';
 import { openInternet } from './internet.js';
+import { soundFor, windowProcesses } from './sound.js';
 import { listen, localAddresses, parseAddress, startTunnel } from './network.js';
 
 const file = (name) => fileURLToPath(new URL(name, import.meta.url));
@@ -204,6 +205,7 @@ async function pickScreen(audioRequested) {
   const sources = await desktopCapturer.getSources({
     types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false,
   });
+  const processes = windowProcesses(sources.map((source) => source.id)); // roda enquanto a pessoa escolhe
   const picker = createWindow({
     parent: win, modal: true, width: 820, height: 620, title: 'Escolher o que transmitir',
     webPreferences: { preload: file('home-preload.cjs') },
@@ -224,7 +226,8 @@ async function pickScreen(audioRequested) {
   if (!picker.isDestroyed()) picker.destroy();
   const video = sources.find((source) => source.id === choice?.id);
   if (!video) return null;
-  return choice.sound && audioRequested ? { video, audio: 'loopback' } : { video };
+  const audio = audioRequested ? soundFor(video.id, choice.sound, await processes) : undefined;
+  return audio ? { video, audio } : { video };
 }
 
 // ---------- mensagens das janelas ----------

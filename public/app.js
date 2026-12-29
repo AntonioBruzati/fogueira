@@ -863,13 +863,14 @@ function createScreen({ peerId, own }) {
     video.volume = Number(volume.value);
     volumes.set(peerId, video.volume);
   });
+  const sound = h('label', {}, 'Som ', volume);
   const focus = screenButton('focus', 'Ampliar', () => setFocus(peerId));
   const el = h('figure', { className: 'screen' }, video, wait);
   el.append(h('figcaption', {}, name, stats, h('span', { className: 'grow' }),
-    own ? null : h('label', {}, 'Som ', volume), focus,
+    own ? null : sound, focus,
     screenButton('full', 'Tela cheia', () => fullscreen(el)),
     own ? null : screenButton('close', 'Parar de assistir', () => call.watch(peerId, false))));
-  return { el, video, wait, name, stats, focus };
+  return { el, video, wait, name, stats, sound, focus };
 }
 
 function renderScreens(stages) {
@@ -896,6 +897,7 @@ function renderScreens(stages) {
     }
     video.muted = Boolean(stage.own) || call.deafened;
     view.wait.hidden = Boolean(stage.stream);
+    view.sound.hidden = !stage.stream?.getAudioTracks().length;
     view.name.textContent = !stage.own ? `Tela de ${stage.name}`
       : `Sua transmissão, ${viewers === 1 ? '1 pessoa assistindo' : `${viewers} pessoas assistindo`}`;
     const big = focused === stage.peerId;

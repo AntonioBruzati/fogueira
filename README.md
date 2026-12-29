@@ -87,5 +87,5 @@ As opções estão em [.env.example](.env.example).
 
 - Voz e vídeo vão direto entre os navegadores, então cada pessoa pode ver o IP das outras na chamada. Quem transmite envia uma cópia para cada espectador. Funciona bem para turmas pequenas (o padrão é 8 por canal de voz); para plateias maiores, é preciso um servidor de mídia (SFU), como o LiveKit.
 - Celulares entram na voz e assistem, mas os navegadores deles não transmitem a tela.
-- O som do sistema na transmissão depende do navegador e do sistema. No Windows, Chrome e Edge oferecem. Ao compartilhar a tela inteira com som, use fones para evitar eco.
+- No programa para Windows, transmitir uma janela leva só o som daquele programa, e transmitir uma tela leva o som do PC, sem as vozes da chamada. No navegador, o som depende do navegador e do sistema: Chrome e Edge no Windows oferecem.
 - Não há recuperação de senha.

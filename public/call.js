@@ -327,6 +327,7 @@ export class Call {
           echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true,
         },
         systemAudio: 'include',
+        windowAudio: 'system', // no navegador, oferece som também ao escolher uma janela
         surfaceSwitching: 'include',
         selfBrowserSurface: 'exclude',
       });

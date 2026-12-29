@@ -20,4 +20,4 @@
 .picker footer { display: flex; align-items: center; gap: 14px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); }
 .picker footer label { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .picker footer small { flex: 1; color: var(--dim); }
-input[type=checkbox] { width: 18px; height: 18px; min-height: 0; accent-color: var(--ion); }
+select { min-height: 38px; padding: 6px 10px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 3px; }

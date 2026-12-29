@@ -16,8 +16,14 @@
     <div id="windows" class="sources"></div>
   </main>
   <footer>
-    <label><input type="checkbox" id="sound"> Transmitir o som do PC</label>
-    <small>Inclui as vozes da chamada: quem assiste pode ouvir eco.</small>
+    <label>Som
+      <select id="sound">
+        <option value="auto">Do que eu escolher</option>
+        <option value="all">De todo o PC</option>
+        <option value="none">Sem som</option>
+      </select>
+    </label>
+    <small id="sound-help"></small>
     <button id="cancel">Cancelar</button>
   </footer>
 </body>
