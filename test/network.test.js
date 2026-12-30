@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../server/app.js';
 import { listen, parseAddress, startTunnel } from '../desktop/network.js';
+import { readAddress } from '../desktop/backup.js';
 
 test('entende links de convite e endereços digitados à mão', () => {
   assert.deepEqual(parseAddress(' http://192.168.0.5:3001/?convite=abc '), { base: 'http://192.168.0.5:3001', invite: 'abc' });
@@ -32,4 +33,12 @@ test('o túnel leva cadastro e conexão ao servidor e barra outras origens', asy
   } finally {
     await tunnel.close();
   }
+});
+
+test('lê o endereço do link reserva e ignora o resto', () => {
+  const line = (type, address) => JSON.stringify({ type, data: { address, message: 'texto https://outro.test' } });
+  assert.equal(readAddress(line('run.localhost.tunnel.registered', 'abc123.app.lhr.life')), 'https://abc123.app.lhr.life');
+  assert.equal(readAddress(line('run.localhost.tunnel.notice', 'abc123.app.lhr.life')), null);
+  assert.equal(readAddress(line('run.localhost.tunnel.registered', 'site-falso.test/?x=.lhr.life')), null);
+  assert.equal(readAddress('Welcome to localhost.run!'), null);
 });

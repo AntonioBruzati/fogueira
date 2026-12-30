@@ -14,6 +14,7 @@ const ICON = file('icon.png');
 const STUN = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 const CLOUDFLARED = app.isPackaged
   ? join(process.resourcesPath, 'cloudflared.exe') : join(app.getAppPath(), 'vendor', 'cloudflared.exe');
+const MAX_REOPENS = 5;
 const FIRST_PORT = Number(process.env.FOGUEIRA_PORT) || 3000;
 
 let win = null;
@@ -73,12 +74,14 @@ async function openHome() {
 async function host() {
   const server = createApp({ dbPath: join(app.getPath('userData'), 'servidor', 'fogueira.db'), stunUrls: STUN, tunnel: true });
   const port = await listen(server.server, FIRST_PORT, process.env.FOGUEIRA_HOST);
+  const backupPort = await listen(server.internetServer, port + 1, '127.0.0.1');
   const [main = 'localhost', ...others] = localAddresses();
   connection = {
     hosting: true,
     publicUrl: `http://${main}:${port}`,
     others: others.map((address) => `http://${address}:${port}`),
     port,
+    backupPort,
     internet: null,
     close() {
       this.internet?.close();
@@ -106,9 +109,19 @@ async function setInternet(on) {
     await writeFile(config, '');
     const opened = await openInternet({
       exe: CLOUDFLARED, config, port: current.port,
-      onClosed() {
-        current.internet = null;
+      backupPort: current.backupPort,
+      knownHosts: join(app.getPath('userData'), 'localhost-run.txt'),
+      onAddress(url) {
+        if (!current.internet) return;
+        current.internet.url = url;
         if (connection === current) win?.webContents.send('changed');
+      },
+      onClosed() {
+        const { backup } = current.internet ?? {};
+        current.internet = null;
+        if (connection !== current) return;
+        win?.webContents.send('changed');
+        if (backup) reopenInternet(current);
       },
     });
     // O servidor pode ter sido desligado enquanto o endereço abria.
@@ -119,9 +132,22 @@ async function setInternet(on) {
   }
 }
 
+/** O link reserva cai de tempos em tempos: abre outro sozinho, até MAX_REOPENS vezes por hora. */
+async function reopenInternet(current) {
+  const recent = (current.reopens ?? []).filter((time) => Date.now() - time < 60 * 60_000);
+  if (recent.length >= MAX_REOPENS) return;
+  current.reopens = [...recent, Date.now()];
+  try {
+    await setInternet(true);
+  } catch (err) {
+    console.error('O link não voltou:', err.message);
+  }
+  if (connection === current) win?.webContents.send('changed');
+}
+
 async function connect(input) {
   const { base, invite } = parseAddress(input);
-  const answer = await fetch(`${base}/saude`, { signal: AbortSignal.timeout(6000) })
+  const answer = await fetch(`${base}/saude`, { signal: AbortSignal.timeout(15_000) })
     .then((res) => res.text()).catch(() => null);
   if (answer !== 'ok') {
     throw new Error('Não encontrei uma Fogueira nesse endereço. Confira se seu amigo está com o programa aberto e se o link é o mais recente. Links sem https só funcionam na mesma rede.');
@@ -251,6 +277,7 @@ handleLocal('pick', (event, choice) => { picking?.resolve(choice); });
 ipcMain.handle('info', () => (connection
   ? {
     hosting: connection.hosting, others: connection.others, internet: Boolean(connection.internet),
+    backup: Boolean(connection.internet?.backup), opening: Boolean(connection.opening),
     publicUrl: connection.internet?.url ?? connection.publicUrl,
   }
   : null));

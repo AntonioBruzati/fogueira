@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { brotliCompress, gunzipSync, gzipSync } from 'node:zlib';
 import { openDb } from './db.js';
 import {
   DUMMY_HASH, checkPassword, createSession, endSession, findUser,
@@ -16,7 +18,10 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
+const compress = promisify(brotliCompress);
+const accepts = (req, encoding) => (req.headers['accept-encoding'] ?? '').split(/\s*,\s*/).includes(encoding);
 const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
@@ -25,9 +30,12 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'microphone=(self), display-capture=(self), camera=()',
 };
 const MAX_BODY = 128 * 1024; // um SDP com vários codecs passa de 20 KB
+const MIN_COMPRESS = 1024;
 const PAGE_SIZE = 50;
 const COLORS = 6;
 const MAX_QUEUE = 2000;
+/** O link reserva não informa o endereço de cada visita, então todas dividem um limite maior. */
+const SHARED_IP = 'internet';
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 class HttpError extends Error {
@@ -244,7 +252,7 @@ export function createApp(options = {}) {
   // ---------- rotas ----------
 
   async function register({ body, ip, viaTunnel }) {
-    limit(`cadastro:${ip}`, 10, 60 * 60_000);
+    limit(`cadastro:${ip}`, ip === SHARED_IP ? 40 : 10, 60 * 60_000);
     // Pela internet, só cria conta quem recebeu um convite.
     if (viaTunnel && !db.get('SELECT 1 FROM groups WHERE invite = ?', String(body.invite ?? ''))) {
       fail(403, 'Para criar conta aqui, abra o link de convite que você recebeu.');
@@ -263,7 +271,7 @@ export function createApp(options = {}) {
   }
 
   async function login({ body, ip }) {
-    limit(`login:${ip}`, 20, 10 * 60_000);
+    limit(`login:${ip}`, ip === SHARED_IP ? 80 : 20, 10 * 60_000);
     const name = String(body.name ?? '').trim();
     limit(`conta:${name.toLowerCase().slice(0, 24)}`, 60, 10 * 60_000);
     const row = db.get('SELECT * FROM users WHERE name = ?', name);
@@ -489,7 +497,9 @@ export function createApp(options = {}) {
       chunks.push(chunk);
     }
     try {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      let raw = Buffer.concat(chunks);
+      if (req.headers['content-encoding'] === 'gzip') raw = gunzipSync(raw, { maxOutputLength: MAX_BODY });
+      const body = JSON.parse(raw.toString('utf8'));
       return body && typeof body === 'object' ? body : {};
     } catch {
       return fail(400, 'JSON inválido.');
@@ -504,15 +514,28 @@ export function createApp(options = {}) {
     if (originHost !== host) fail(403, 'Origem não permitida.');
   }
 
-  async function serveStatic(path, res) {
+  /** Versões compactadas, por conteúdo: links gratuitos podem passar só alguns KB por segundo. */
+  const packed = new Map();
+
+  async function serveStatic(req, path, res) {
     const file = normalize(join(PUBLIC, path === '/' ? 'index.html' : path));
     if (!file.startsWith(PUBLIC + sep) || !TYPES[extname(file)]) fail(404, 'Página não encontrada.');
     const content = await readFile(file).catch(() => fail(404, 'Página não encontrada.'));
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)], 'Cache-Control': 'no-cache' });
-    res.end(content);
+    const hash = createHash('sha256').update(content).digest('base64url').slice(0, 22);
+    const small = !/\.(png|webp)$/.test(file) && accepts(req, 'br');
+    const etag = `"${hash}${small ? '-br' : ''}"`;
+    const headers = { 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match']?.replace(/^W\//, '') === etag) {
+      res.writeHead(304, headers);
+      return void res.end();
+    }
+    if (small && !packed.has(hash)) packed.set(hash, await compress(content));
+    if (small) headers['Content-Encoding'] = 'br';
+    res.writeHead(200, { ...headers, 'Content-Type': TYPES[extname(file)] });
+    res.end(small ? packed.get(hash) : content);
   }
 
-  async function handle(req, res) {
+  async function handle(req, res, fromInternet) {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     const url = new URL(req.url, 'http://interno');
     const path = decodeURIComponent(url.pathname);
@@ -520,17 +543,23 @@ export function createApp(options = {}) {
     if (req.method === 'GET' && path === '/saude') return void res.end('ok');
     if (!path.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') fail(405, 'Método não permitido.');
-      return serveStatic(path, res);
+      return serveStatic(req, path, res);
     }
 
     const forwarded = config.trustProxy ? req.headers : {};
-    const viaTunnel = config.tunnel && LOOPBACK.has(req.socket.remoteAddress) && Boolean(req.headers['cf-connecting-ip']);
-    const ip = viaTunnel ? req.headers['cf-connecting-ip'] : forwarded['x-forwarded-for']?.split(',').at(-1).trim() ?? req.socket.remoteAddress;
+    const viaCloudflare = !fromInternet && config.tunnel && LOOPBACK.has(req.socket.remoteAddress) && Boolean(req.headers['cf-connecting-ip']);
+    const viaTunnel = fromInternet || viaCloudflare;
+    const ip = fromInternet ? SHARED_IP : viaCloudflare ? req.headers['cf-connecting-ip'] : forwarded['x-forwarded-for']?.split(',').at(-1).trim() ?? req.socket.remoteAddress;
     const secure = viaTunnel || forwarded['x-forwarded-proto'] === 'https';
     const reply = (data) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Cache-Control', 'no-store');
-      res.end(JSON.stringify(data));
+      let content = Buffer.from(JSON.stringify(data));
+      if (content.length > MIN_COMPRESS && accepts(req, 'gzip')) {
+        content = gzipSync(content);
+        res.setHeader('Content-Encoding', 'gzip');
+      }
+      res.end(content);
     };
 
     if (req.method !== 'GET') checkOrigin(req);
@@ -565,15 +594,18 @@ export function createApp(options = {}) {
     reply(await route({ user, body, id, query: url.searchParams }));
   }
 
-  const server = createServer((req, res) => {
-    handle(req, res).catch((err) => {
+  const listener = (fromInternet) => (req, res) => {
+    handle(req, res, fromInternet).catch((err) => {
       const known = err instanceof HttpError || err instanceof URIError;
       if (!known) console.error(err);
       if (res.headersSent) return void res.end();
       res.writeHead(err.status ?? (known ? 400 : 500), { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: err instanceof HttpError ? err.message : 'Algo deu errado no servidor.' }));
     });
-  });
+  };
+  const server = createServer(listener(false));
+  // Porta à parte para o link reserva: tudo que chega nela conta como visita da internet.
+  const internetServer = createServer(listener(true));
 
   server.on('close', () => {
     clearInterval(cleanup);
@@ -582,10 +614,13 @@ export function createApp(options = {}) {
 
   return {
     server,
+    internetServer,
     close() {
       for (const client of clients.values()) clearTimeout(client.timer);
       clients.clear();
       server.closeAllConnections();
+      internetServer.close();
+      internetServer.closeAllConnections();
       return new Promise((resolve) => { server.close(resolve); });
     },
   };

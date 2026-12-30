@@ -41,14 +41,20 @@ const inviteCode = new URLSearchParams(location.search).get('convite');
 
 // ---------- servidor ----------
 
+/** Os dados de uma chamada passam de 20 KB; compactados, cabem até no link reserva. */
+async function pack(body) {
+  const text = JSON.stringify(body);
+  const headers = { 'Content-Type': 'application/json' };
+  if (text.length < 2048 || !window.CompressionStream) return { headers, body: text };
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  return { headers: { ...headers, 'Content-Encoding': 'gzip' }, body: await new Response(stream).blob() };
+}
+
 async function api(method, path, body) {
+  const content = body ? await pack(body) : {};
   let res;
   try {
-    res = await fetch(path, {
-      method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    res = await fetch(path, { method, ...content });
   } catch {
     throw new Error('Sem conexão com o servidor. Confira sua internet.');
   }
@@ -292,7 +298,7 @@ let desktopInfo = null;
 let sameNetwork = false; // a pessoa pediu o link que só vale dentro de casa
 
 function renderInvite() {
-  const { hosting = false, internet = false, others = [], publicUrl } = desktopInfo ?? {};
+  const { hosting = false, internet = false, backup = false, others = [], publicUrl } = desktopInfo ?? {};
   // Um link local copiado sem querer não abre para quem está em outra casa: primeiro, a pergunta.
   const choosing = hosting && !internet && !sameNetwork;
   $('invite-title').textContent = choosing ? 'Onde está seu amigo?' : `Convidar para ${state.group.name}`;
@@ -300,6 +306,8 @@ function renderInvite() {
   $('invite-field').hidden = $('invite-copy').hidden = choosing;
   $('invite-text').textContent = choosing ? ''
     : !hosting ? 'Quem abrir este link pode entrar no servidor.'
+      : backup
+        ? 'A Cloudflare não respondeu, então este é o link reserva (localhost.run). Funciona de qualquer rede, com o programa aberto. É mais lento: a página pode levar até meio minuto para abrir, e as mensagens, uns 3 segundos. O endereço pode mudar sozinho: se mudar, a Fogueira avisa e você manda o novo. Peça para ninguém repetir uma senha de outro lugar.'
       : internet
         ? 'Funciona de qualquer rede, na Fogueira do PC ou no navegador. Deixe o programa aberto: se você fechar ou desligar o acesso, este link para de funcionar.'
         : `Só funciona na mesma rede que a sua, colado em "Conectar a um amigo" na Fogueira do PC.${others.length ? ` Outros endereços deste PC: ${others.join(', ')}.` : ''}`;
@@ -310,9 +318,11 @@ function renderInvite() {
   $('internet-badge').hidden = !internet;
 }
 async function refreshDesktop() {
+  const before = desktopInfo;
   desktopInfo = await window.desktop?.info() ?? null;
   $('internet-badge').hidden = !desktopInfo?.internet;
   if ($('invite-dialog').open) renderInvite();
+  return before;
 }
 
 async function openInvite() {
@@ -328,7 +338,7 @@ onClick('internet', async () => {
   const button = $('internet');
   const opening = !desktopInfo.internet;
   button.disabled = true;
-  if (opening) button.textContent = 'Criando o link, leva uns 15 segundos…';
+  if (opening) button.textContent = 'Criando o link, pode levar até 1 minuto…';
   else sameNetwork = false;
   try {
     const { error } = await window.desktop.internet(opening);
@@ -621,7 +631,7 @@ function setLinked(on) {
 async function measureLatency() {
   if (state.me && !document.hidden) {
     const start = performance.now();
-    const ok = await fetch('/saude', { cache: 'no-store', signal: AbortSignal.timeout(5000) }).then((res) => res.ok, () => false);
+    const ok = await fetch('/saude', { cache: 'no-store', signal: AbortSignal.timeout(10_000) }).then((res) => res.ok, () => false);
     const ms = Math.max(1, Math.round(performance.now() - start));
     if (!ok) setLinked(false);
     else if (listening && !linked) setLinked(true);
@@ -1001,7 +1011,16 @@ for (const button of document.querySelectorAll('dialog [id$=-cancel]')) {
 
 $('switch-connection').hidden = !window.desktop;
 onClick('switch-connection', () => window.desktop.home());
-window.desktop?.onChange(refreshDesktop);
+let lostLink = null; // último link que caiu ou foi trocado sozinho
+window.desktop?.onChange(async () => {
+  const before = await refreshDesktop();
+  if (before?.internet && before.publicUrl !== desktopInfo?.publicUrl) lostLink = before.publicUrl;
+  if (!lostLink || desktopInfo?.opening) return;
+  toast(desktopInfo?.internet
+    ? 'O link da internet mudou. Mande o novo para seus amigos em Convidar pessoas.'
+    : 'O link da internet caiu. Crie outro em Convidar pessoas.');
+  lostLink = null;
+});
 
 // ---------- início ----------
 

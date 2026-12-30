@@ -1,5 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { gzipSync } from 'node:zlib';
 import { createApp } from '../server/app.js';
 
 let app;
@@ -223,6 +224,40 @@ test('pela internet, cadastro só com convite', async () => {
   assert.equal((await lara.call('POST', '/api/register', { ...body, invite: 'errado' }, internet)).status, 403);
   assert.equal((await lara.call('POST', '/api/register', { ...body, invite }, internet)).status, 200);
   assert.match(lara.rawCookie, /; Secure/);
+});
+
+test('pela porta do link reserva, toda visita conta como internet', async () => {
+  await new Promise((resolve) => { app.internetServer.listen(0, '127.0.0.1', resolve); });
+  const reserve = `http://127.0.0.1:${app.internetServer.address().port}`;
+  const noah = await new Person('noah').signUp();
+  const { id } = await noah.ok('POST', '/api/groups', { name: 'Reserva' });
+  const { invite } = await noah.ok('GET', `/api/groups/${id}`);
+  const register = (body, headers = {}) => fetch(`${reserve}/api/register`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({ name: 'olga', password: 'senha-de-teste', ...body }),
+  });
+  assert.equal((await register({})).status, 403);
+  assert.equal((await register({}, { 'cf-connecting-ip': '127.0.0.1', 'x-forwarded-for': '127.0.0.1' })).status, 403);
+  const accepted = await register({ invite });
+  assert.equal(accepted.status, 200);
+  assert.match(accepted.headers.get('set-cookie'), /; Secure/);
+});
+
+test('envia compactado, aceita compactado e não repete o que não mudou', async () => {
+  const page = await fetch(`${base}/app.js`, { headers: { 'accept-encoding': 'br' } });
+  assert.equal(page.headers.get('content-encoding'), 'br');
+  assert.match(await page.text(), /async function api/);
+  const etag = page.headers.get('etag');
+  const again = await fetch(`${base}/app.js`, { headers: { 'accept-encoding': 'br', 'if-none-match': etag } });
+  assert.equal(again.status, 304);
+  const plain = await fetch(`${base}/app.js`, { headers: { 'accept-encoding': 'identity' } });
+  assert.equal(plain.headers.get('content-encoding'), null);
+  const login = (body) => fetch(`${base}/api/register`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }, body,
+  });
+  assert.equal((await login(gzipSync(JSON.stringify({ name: 'pia', password: 'senha-de-teste' })))).status, 200);
+  assert.equal((await login(gzipSync(JSON.stringify({ name: 'x'.repeat(5_000_000) })))).status, 400);
+  assert.equal((await login('não é gzip')).status, 400);
 });
 
 test('recusa outra origem e caminhos fora da pasta pública', async () => {

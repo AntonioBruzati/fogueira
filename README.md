@@ -14,13 +14,15 @@ Na primeira vez que você hospedar, o Windows pergunta se a Fogueira pode usar a
 ### Amigos em outras redes
 
 1. Com o servidor ligado, clique em **Convidar pessoas** e em **Em outra casa: criar link da internet**.
-2. Mande o link `https://….trycloudflare.com/?convite=…`. Seu amigo cola em **Conectar a um amigo** ou abre direto no navegador.
+2. Mande o link que aparecer. Seu amigo cola em **Conectar a um amigo** ou abre direto no navegador.
 
 O que saber:
 
 - O link muda cada vez que você liga o acesso, e para de funcionar quando você desliga ou fecha o programa. As contas continuam as mesmas.
 - Pela internet, só cria conta quem tem um convite válido. Mande o link só para quem você conhece; se ele vazar, gere um convite novo nas configurações do servidor.
 - O acesso usa os [Quick Tunnels da Cloudflare](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), gratuitos e sem conta, feitos para testes e sem garantia de disponibilidade. Para algo permanente, hospede o site (abaixo).
+- Se a Cloudflare falhar, a Fogueira usa o [localhost.run](https://localhost.run/docs/forever-free) como reserva, também gratuito e sem conta, pelo `ssh` que vem no Windows. É mais lento (a página pode levar meio minuto para abrir, e as mensagens, uns 3 segundos), e o endereço pode mudar com o link aberto; o programa avisa quando isso acontecer.
+- Mensagens e senhas passam pelo serviço que cria o link. Não repita na Fogueira uma senha que você usa em outro lugar.
 - Chat e entrada passam pelo túnel. Voz e tela vão direto entre os PCs. Se aparecer "sem conexão direta" em alguém, a rede de um dos dois bloqueia isso: usem a mesma VPN, como o Tailscale, ou configure um TURN no site hospedado.
 Para gerar os arquivos na pasta `dist/`:
 

@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { Resolver } from 'node:dns/promises';
+import { openBackup } from './backup.js';
 
-const ATTEMPT_MS = 30_000;
+const ATTEMPT_MS = 25_000;
 const DNS_BLOCKED_MS = 12_000;
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -17,17 +18,20 @@ async function nameExists(host) {
 
 /**
  * Abre um endereço HTTPS temporário que leva até o servidor deste PC.
- * O cloudflared é encerrado junto com o programa.
+ * Tenta a Cloudflare e, se ela falhar, o localhost.run. Os dois são encerrados junto com o programa.
  */
 export async function openInternet(options) {
-  // Cada tentativa ganha um endereço novo, então a segunda não herda o problema da primeira.
-  const opened = await attempt(options) ?? await attempt(options);
+  const { backupPort, knownHosts, onAddress, onClosed } = options;
+  const opened = await attempt(options)
+    ?? await openBackup({ port: backupPort, knownHosts, onAddress, onClosed })
+    ?? await attempt(options);
   if (!opened) {
-    throw new Error('Não consegui abrir o acesso pela internet. Confira sua conexão e tente de novo em alguns minutos.');
+    throw new Error('Nem a Cloudflare nem o localhost.run criaram um link agora. Se outros sites abrem neste PC, a falha é nesses serviços: tente de novo em alguns minutos.');
   }
   return opened;
 }
 
+/** Uma tentativa na Cloudflare; cada uma ganha um endereço novo. */
 async function attempt({ exe, config, port, onClosed }) {
   // O arquivo vazio evita que um config.yml de outro uso do cloudflared interfira.
   const child = spawn(exe, ['tunnel', '--config', config, '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], {
